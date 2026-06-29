@@ -1,0 +1,10 @@
+﻿*.7z
+*.rar
+*.zip
+*.exe
+
+CarTuner/*
+screens
+ucm_2016_EMC_MOD_settings
+
+Content Manager.exe
