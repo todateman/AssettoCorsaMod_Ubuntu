@@ -571,6 +571,193 @@ ln -s "$HOME/.local/share/Steam/steamapps/compatdata/244210/pfx/drive_c/users/st
 
 ---
 
+## VR（Meta Quest 3S + WiVRn）での実行
+
+WiVRn（Flatpak版、`io.github.wivrn.wivrn`）が Linux 側の OpenXR ランタイムとしてセットアップ済みであることを前提とした手順。  
+Quest 3S 側は既に WiVRn アプリとペアリング済みであることを確認済み（`~/.var/app/io.github.wivrn.wivrn/config/wivrn/known_keys.json` に登録あり）。
+
+### 仕組み
+
+Assetto Corsa は 2014 年リリースのタイトルで、VR API は **OpenVR（SteamVR）または Oculus SDK のみ**に対応しており、OpenXR をネイティブにはサポートしていない。  
+CSP（Custom Shaders Patch）を導入してもレンダラー自体のVR APIは変わらない。
+
+そこで **xrizer**（WiVRn の Flatpak に公式同梱されている OpenVR 互換レイヤー）を挟み、AC の OpenVR 呼び出しを OpenXR ランタイム（WiVRn）へブリッジする。
+
+```text
+Assetto Corsa (OpenVR呼び出し)
+   → xrizer (vrclient.so)
+   → OpenXR ランタイム = WiVRn (libopenxr_wivrn.so)
+   → Quest 3S（Wi-Fi経由でストリーミング表示）
+```
+
+Proton 側は GE-Proton に含まれる「wineopenvr」パッチ（VR_OVERRIDE 環境変数でSteamVRを介さず任意のOpenVRランタイムを指定できる機能）を利用する。  
+動作確認済みバージョン: `GE-Proton11-1`。
+
+> **サードパーティ製 OpenComposite は使っていない**: 当初 [OpenComposite](https://gitlab.com/znixian/OpenOVR)（GitLab CI の非公式ビルド）を試したが `Failed to enumerate XR extensions: -13` で初期化に失敗した。WiVRn の Flatpak には動作確認済みの xrizer が同梱されており（`~/.config/openvr/openvrpaths.vrpath` が自動でこれを指すよう設定される）、そちらに切り替えて解決した。
+
+### セットアップ済みの内容
+
+以下はこのリポジトリのセットアップ作業として準備済み：
+
+| 項目 | 内容 |
+| --- | --- |
+| xrizer本体 | `~/AssettoCorsaMod_Ubuntu/xrizer/`（WiVRn Flatpak 同梱版をホームディレクトリへコピー） |
+| WiVRnランタイムのコピー | `~/AssettoCorsaMod_Ubuntu/wivrn_openxr_runtime/`（`libopenxr_wivrn.so` 等をFlatpak配下からホームディレクトリへコピー） |
+| WiVRn絶対パスjson | `~/AssettoCorsaMod_Ubuntu/wivrn_absolute_runtime.json`（上記コピー先を絶対パスで指す） |
+| VR専用起動ラッパー | `~/.local/bin/ac_launch_vr.sh`（`~/AssettoCorsaMod_Ubuntu/ac_launch_vr.sh` と同一内容） |
+
+**なぜFlatpak配下のファイルを直接指さないか**: `library_path` を `/var/lib/flatpak/app/io.github.wivrn.wivrn/.../libopenxr_wivrn.so` に直接向けても、Steam Linux Runtime（pressure-vessel）のサンドボックス内でファイルの依存関係解決が不安定だったため、`libopenxr_wivrn.so` / `libmonado_wivrn.so` / `xrizer` 一式を `$HOME` 配下にコピーして使っている（依存関係はいずれも標準の共有ライブラリのみで、Flatpakランタイム固有の依存はないため単純コピーで動作する）。
+
+**`wivrn_absolute_runtime.json` を `~/.config/openxr/1/` に置いてはいけない**: これが最大のハマりどころだった。`PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES=1` を指定すると、pressure-vessel は `~/.config/openxr/1/` ディレクトリ全体を **空の tmpfs で置き換えて隠し**、その内容を元にコンテナ内の別の場所（`overrides/etc/xdg/openxr/1/`）へ絶対パス版のマニフェストを自動生成する。このため `XR_RUNTIME_JSON` で指すファイルを `~/.config/openxr/1/` の中に置くと、コンテナ内でそのディレクトリごと消えてしまい `failed to open ...active_runtime.json` エラーになる（実際に `PRESSURE_VESSEL_VERBOSE=1` でこの動作をログから確認した）。`~/AssettoCorsaMod_Ubuntu/` など `~/.config/openxr/1/` 以外の場所に置くこと。
+
+WiVRnがアップデートされて `libopenxr_wivrn.so` / `xrizer` のAPIが変わった場合は、以下で再コピーする：
+
+```bash
+cp -aL "/var/lib/flatpak/app/io.github.wivrn.wivrn/x86_64/stable/active/files/lib/wivrn/." \
+  "$HOME/AssettoCorsaMod_Ubuntu/wivrn_openxr_runtime/"
+cp -aL "/var/lib/flatpak/app/io.github.wivrn.wivrn/x86_64/stable/active/files/xrizer/." \
+  "$HOME/AssettoCorsaMod_Ubuntu/xrizer/"
+```
+
+### Step VR-1: Steam 起動オプションを VR 用ラッパーに切り替える
+
+VR でプレイする時だけ、Steam の起動オプションを通常用から VR 用に切り替える。
+
+1. Steam ライブラリ → **Assetto Corsa** を右クリック → **プロパティ** → **一般**
+2. 起動オプションを以下に変更：
+
+```txt
+~/.local/bin/ac_launch_vr.sh %command%
+```
+
+> **注意**: デスクトップでの通常プレイに戻す時は `~/.local/bin/ac_launch.sh %command%` に戻すこと。`ac_launch_vr.sh` は VR_OVERRIDE 等の環境変数を常時付与するため、VR を使わない時は通常版を使う。
+
+`ac_launch_vr.sh` が設定する環境変数：
+
+| 変数 | 役割 |
+| --- | --- |
+| `VR_OVERRIDE` | xrizer のパスを指定し、Proton の wineopenvr にSteamVRの代わりとして使わせる |
+| `XR_RUNTIME_JSON` | xrizer が使う OpenXR ランタイム定義（WiVRnを絶対パスで指定。`~/.config/openxr/1/` 以外に置くこと） |
+| `PRESSURE_VESSEL_FILESYSTEMS_RW` | Steam Linux Runtime（pressure-vessel）のサンドボックスに WiVRn の IPC ソケット（`/run/user/<uid>/wivrn/comp_ipc`）へのアクセスを許可 |
+| `PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES` | pressure-vessel に対しホストの OpenXR ランタイム定義を取り込むよう指示 |
+
+### Step VR-2: Content Manager で VR レンダリングモードを設定
+
+1. Content Manager → **Settings** → **Assetto Corsa** → **Video**
+2. **Rendering Mode** を **OpenVR** に設定
+   > xrizer は OpenVR API をフックする仕組みのため、「Oculus Rift」ではなく「OpenVR」を選ぶ（Oculus Rift モードは Windows 版 Oculus Runtime 直結でLinuxでは機能しない）。
+
+CSP の VR Tweaks（推奨設定）：
+
+1. Content Manager → **Settings** → **Custom Shaders Patch** → **VR (Mode Tweaks)**
+2. **Single Pass Stereo** を有効化（CPU負荷軽減、特に低スペックCPUで推奨）
+
+### Step VR-3: WiVRn を起動し Quest 3S を接続
+
+1. デスクトップで WiVRn ダッシュボードを起動（アプリランチャーから、または `flatpak run io.github.wivrn.wivrn`）
+2. **Running** トグルが ON になっていることを確認（ダッシュボードを閉じるとサーバーも停止するので、プレイ中は開いたままにする）
+3. Quest 3S を装着し WiVRn アプリを起動 → PC名を選んで接続（ペアリング済みなら PIN 入力は不要のはず）
+
+### Step VR-4: Assetto Corsa を起動
+
+1. Steam の「プレイ」ボタンで起動（Step VR-1 の起動オプションが有効な状態で）
+2. Content Manager が Quest 3S のヘッドセット内に表示されるはず。表示されない場合は一旦デスクトップ側の Content Manager 画面で **Drive** → コースと車両を選択 → VR 起動ボタンで開始
+3. 初回は必ずシングルプレイ（Quick Race等）でVR表示とトラッキングが正常か確認してからサーバー等に進む
+
+### Step VR-5: 視点の再センタリング
+
+VR起動直後は視点の位置がコックピットとズレていることがある（例: 運転席の左右どちらかにオフセットした状態で表示される）。これは異常ではなく、単に視点の基準がリセットされていないだけ。
+
+コックピットで正面を向いた状態で **Ctrl + Space** を押すと、その場でヘッドセットの位置・向きを基準としてビューが再センタリングされる。
+
+- ホイールコントローラーを使っている場合、Content Manager の Controls 設定で任意のボタンに「recenter view in VR」を割り当てておくと、走行中いつでもワンボタンで再センタリングできて便利。
+- それでもズレが残る場合は、VR内でマウスカーソルを画面右端に寄せて出てくるアプリ一覧からヘルメットアイコンのアプリを開き、座席位置（前後・左右・上下オフセット）を手動調整する。
+
+### Step VR-6: 音声を Quest 3S から出力する
+
+デフォルトのままだと AC の音声は PC 本体のスピーカーから出て、Quest 3S 側は無音になる。これは Wine が使う音声サーバーと WiVRn の音声出力（`wivrn.sink`）が別々のシステムに分かれていることが原因。
+
+#### 背景: なぜ標準では鳴らないか
+
+このマシンには**従来型の PulseAudio デーモン**と **PipeWire** が両方インストールされていた（`pipewire-pulse` が未導入で、`/run/user/<uid>/pulse/native` を本物の `pulseaudio` が握っていた）。Wine（AC）は PulseAudio 経由で音声を出すため、そのまま ALSA デバイス（USBスピーカー等）に出力される一方、WiVRn の `wivrn.sink` は PipeWire 側にしか存在せず、両者の間に音声データをやり取りする経路が無かった。
+
+対処として `pipewire-pulse`（PipeWireがPulseAudio APIも肩代わりする互換パッケージ）を導入し、音声サーバーをPipeWireに一本化した。
+
+```bash
+sudo apt install -y pipewire-pulse
+systemctl --user disable --now pulseaudio.socket pulseaudio.service
+systemctl --user enable --now pipewire-pulse.socket pipewire-pulse.service
+```
+
+#### ハマりどころ: ALSAデバイスが検出されなくなる
+
+上記切り替え後、`pactl list sinks short` に `auto_null` という仮想デバイスしか出ず、USBスピーカー等の物理デバイスも `wivrn.sink` も一切見えなくなる問題が発生した。
+
+原因は、このシステムのセッションマネージャー（`pipewire-media-session`、Ubuntu 22.04 標準。wireplumber ではない）が、ALSAデバイス検出モジュール（`alsa-monitor`）を含む `with-pulseaudio` バンドルを有効化するために、**`/usr/share/pipewire/media-session.d/with-pulseaudio` という目印ファイルの存在**を要求する仕組みになっていたため（`~/.config/` 配下ではない。ソースコード `media-session.c` の `collect_modules()` で `MEDIA_SESSION_CONFDATADIR`（＝`/usr/share/pipewire`）配下を直接 `stat()` している）。`pipewire-pulse` パッケージにはこのファイル自体は含まれておらず、手動で作成する必要があった。
+
+```bash
+sudo touch /usr/share/pipewire/media-session.d/with-pulseaudio
+systemctl --user restart pipewire-media-session.service
+```
+
+これで ALSA デバイスと `wivrn.sink` の両方が `pactl list sinks short` に表示されるようになる。`wivrn.sink` は WiVRn サーバーが起動しているだけでは現れず、**Quest 3S 側で実際に接続してVRセッションを開始した後に**動的に作成される点に注意。
+
+#### 出力先の切り替え
+
+```bash
+# 一覧確認
+pactl list sinks short
+
+# USBスピーカー（PC本体）に戻す
+pactl set-default-sink alsa_output.usb-C-Media_INC._USB_Sound_Device-00.analog-stereo
+
+# WiVRn（Quest 3S）に切り替える
+pactl set-default-sink wivrn.sink
+```
+
+#### 自動切り替え（`ac_launch_vr.sh` に組み込み済み）
+
+手動切り替えの手間を無くすため、`ac_launch_vr.sh` に AC 起動時は自動で `wivrn.sink` へ切り替え、終了時は元のデバイスへ自動で戻す処理を組み込んでいる。
+
+- 起動前のデフォルトsinkを `ORIGINAL_SINK` として記憶しておき、`trap restore_audio EXIT` でスクリプト終了時に必ず復元する
+- `wivrn.sink` は Quest 3S 接続直後だとまだ存在しないことがあるため、最大10秒間リトライしてから起動を続行する（見つからなくてもAC自体は起動する）
+- 後処理（音声デバイスの復元）を確実に実行するため、スクリプト末尾は `exec "$@"` ではなく `"$@"` で子プロセスの終了を待つ形にしている（`exec` するとシェルプロセス自体が置き換わり `trap` が発火しなくなるため）
+
+GUIでも画面右上のクイック設定、または「設定」→「サウンド」→「出力」から同様に切り替え可能。
+
+### 既知の制約・注意点
+
+- **カーネルの ntsync 非対応**: 動作確認時点のカーネルは `6.8.0-134-generic`。ntsync（Proton/Wineの同期プリミティブ高速化、VRのフレームタイミング安定に寄与）は Linux 6.15+ が必要で、現状は未対応（`/dev/ntsync` なし）。GE-Proton は自動的に esync/fsync にフォールバックするため起動自体は可能だが、フレームジッターやパフォーマンス低下が出る場合はカーネル更新を検討する。
+- **モーションスムージング非対応**: WiVRn には Windows版ソリューション（ALVR含む）にあるようなスペースワープ/モーションスムージングが無い。フレームレートが不足する場合はWiVRnアプリ側の「Stream resolution」を下げて対応する。
+- **xrizer は開発中**: WiVRnのFAQでも「xrizerはまだ未成熟」と明記されている。ハンドコントローラーのモデル表示等の細部は未実装だが、AC自体はステアリングホイール/ゲームパッド操作が前提のため実害は小さい。
+- **有線接続の検討**: Wi-Fi環境の遅延・帯域が不安定な場合、ルーターとPC間は必ず有線ギガビット接続にすること（無線ホットスポット経由は非対応）。
+
+### VR関連のトラブルシューティング
+
+#### `Unable to init VR runtime: Interface Not Found` が AC の log.txt に出る / xrizerのログに `ERROR_RUNTIME_UNAVAILABLE` が出る
+
+（xrizerのログは `~/.local/state/xrizer/xrizer.txt`）
+
+原因切り分けの手順：
+
+1. WiVRnダッシュボードが起動していて "Running" が ON か確認
+2. Quest 3S 側で WiVRn アプリが接続済みか確認（`ss -tnp | grep wivrn` でホスト側から見て `ESTAB` になっているか）
+3. `XR_RUNTIME_JSON` で指しているファイルが `~/.config/openxr/1/` の中に置かれていないか確認（上記「仕組み」章参照。ここに置くとpressure-vesselに隠されて必ず失敗する）
+4. 詳細ログが欲しい場合、`ac_launch_vr.sh` に一時的に以下を追加してから再起動すると、pressure-vesselのファイルシステムマウント処理を含む詳細ログが得られる：
+
+   ```bash
+   export PRESSURE_VESSEL_VERBOSE=1
+   export RUST_LOG=debug
+   ```
+
+   ただし標準出力への出力なので、`exec "$@" > /tmp/ac_vr_debug.log 2>&1` のように明示的にリダイレクトしないとログが流れて消えてしまう（Steamの起動オプション経由だと標準出力を直接確認できないため）。
+
+#### VR起動直後、視点の位置がコックピットとズレている
+
+上記 Step VR-5 を参照。`Ctrl + Space` で再センタリングする。
+
+---
+
 ## トラブルシューティング
 
 ### ゲームが起動しない

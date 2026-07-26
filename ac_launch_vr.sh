@@ -1,0 +1,51 @@
+#!/bin/bash
+# AC起動前にContent Manager環境を自動復元するラッパー（VR / WiVRn 対応版）
+#
+# Meta Quest 3S + WiVRn で VR プレイする場合、Steam の起動オプションを
+#   ~/.local/bin/ac_launch_vr.sh %command%
+# に切り替えて使う（通常のデスクトッププレイ用 ac_launch.sh とは別スクリプト）。
+
+AC_DIR="$HOME/.local/share/Steam/steamapps/common/assettocorsa"
+CM_SRC="$HOME/AssettoCorsaMod_Ubuntu/Content Manager.exe"
+CM_DST="$AC_DIR/Content Manager Safe.exe"
+
+# Content Manager Safe.exe が消えていたら復元
+if [ ! -f "$CM_DST" ]; then
+    cp "$CM_SRC" "$CM_DST"
+fi
+
+# AssettoCorsa.exe が symlink でなければ（整合性チェックで上書きされた）差し替え
+if [ ! -L "$AC_DIR/AssettoCorsa.exe" ]; then
+    mv "$AC_DIR/AssettoCorsa.exe" "$AC_DIR/AssettoCorsa.exe.bak" 2>/dev/null || true
+    ln -sf "Content Manager Safe.exe" "$AC_DIR/AssettoCorsa.exe"
+fi
+
+# --- VR (WiVRn 経由 Meta Quest 3S) ---
+# AC は OpenVR API しかネイティブ対応していないため、xrizer（WiVRn公式同梱の
+# OpenVR互換レイヤー）で OpenVR 呼び出しを WiVRn の OpenXR ランタイムへブリッジする。
+# サードパーティ製 OpenComposite（GitLab CI版）は "Failed to enumerate XR
+# extensions: -13" で初期化に失敗したため、WiVRnが動作確認済みのxrizerに切り替えた。
+export VR_OVERRIDE="$HOME/AssettoCorsaMod_Ubuntu/xrizer"
+export XR_RUNTIME_JSON="$HOME/AssettoCorsaMod_Ubuntu/wivrn_absolute_runtime.json"
+export PRESSURE_VESSEL_FILESYSTEMS_RW="/run/user/$(id -u)/wivrn"
+export PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES=1
+
+# --- 音声をWiVRn(Quest 3S)へ自動切り替え、AC終了後は元のデバイスに戻す ---
+# exec を使わず "$@" の終了を待つことで、trap による後処理を確実に実行する。
+ORIGINAL_SINK="$(pactl get-default-sink 2>/dev/null)"
+
+restore_audio() {
+    if [ -n "$ORIGINAL_SINK" ]; then
+        pactl set-default-sink "$ORIGINAL_SINK" 2>/dev/null
+    fi
+}
+trap restore_audio EXIT
+
+# wivrn.sink は Quest 3S が接続してセッションが始まるまで存在しないことがあるため、
+# 出現を最大10秒待ってから切り替える（見つからなくてもACの起動は続行する）。
+for _ in $(seq 1 10); do
+    pactl set-default-sink wivrn.sink 2>/dev/null && break
+    sleep 1
+done
+
+"$@"
