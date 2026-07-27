@@ -619,7 +619,29 @@ cp -aL "/var/lib/flatpak/app/io.github.wivrn.wivrn/x86_64/stable/active/files/xr
   "$HOME/AssettoCorsaMod_Ubuntu/xrizer/"
 ```
 
-### Step VR-1: Steam 起動オプションを VR 用ラッパーに切り替える
+### Step VR-1: WiVRnのセットアップ
+
+<https://github.com/WiVRn/WiVRn> を参照
+
+1. WiVRn をインストール
+
+```bash
+flatpak install flathub io.github.wivrn.wivrn
+```
+
+2. ファイアウォールの設定
+
+```bash
+# Avahi用ポート開放
+sudo ufw allow 5353/udp
+# WiVRn用ポート開放
+sudo ufw allow 9757
+
+# 設定の再読み込み（有効化）
+sudo ufw reload
+```
+
+### Step VR-2: Steam 起動オプションを VR 用ラッパーに切り替える
 
 VR でプレイする時だけ、Steam の起動オプションを通常用から VR 用に切り替える。
 
@@ -641,7 +663,7 @@ VR でプレイする時だけ、Steam の起動オプションを通常用か�
 | `PRESSURE_VESSEL_FILESYSTEMS_RW` | Steam Linux Runtime（pressure-vessel）のサンドボックスに WiVRn の IPC ソケット（`/run/user/<uid>/wivrn/comp_ipc`）へのアクセスを許可 |
 | `PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES` | pressure-vessel に対しホストの OpenXR ランタイム定義を取り込むよう指示 |
 
-### Step VR-2: Content Manager で VR レンダリングモードを設定
+### Step VR-3: Content Manager で VR レンダリングモードを設定
 
 1. Content Manager → **Settings** → **Assetto Corsa** → **Video**
 2. **Rendering Mode** を **OpenVR** に設定
@@ -652,19 +674,19 @@ CSP の VR Tweaks（推奨設定）：
 1. Content Manager → **Settings** → **Custom Shaders Patch** → **VR (Mode Tweaks)**
 2. **Single Pass Stereo** を有効化（CPU負荷軽減、特に低スペックCPUで推奨）
 
-### Step VR-3: WiVRn を起動し Quest 3S を接続
+### Step VR-4: WiVRn を起動し Quest 3S を接続
 
 1. デスクトップで WiVRn ダッシュボードを起動（アプリランチャーから、または `flatpak run io.github.wivrn.wivrn`）
 2. **Running** トグルが ON になっていることを確認（ダッシュボードを閉じるとサーバーも停止するので、プレイ中は開いたままにする）
 3. Quest 3S を装着し WiVRn アプリを起動 → PC名を選んで接続（ペアリング済みなら PIN 入力は不要のはず）
 
-### Step VR-4: Assetto Corsa を起動
+### Step VR-5: Assetto Corsa を起動
 
 1. Steam の「プレイ」ボタンで起動（Step VR-1 の起動オプションが有効な状態で）
 2. Content Manager が Quest 3S のヘッドセット内に表示されるはず。表示されない場合は一旦デスクトップ側の Content Manager 画面で **Drive** → コースと車両を選択 → VR 起動ボタンで開始
 3. 初回は必ずシングルプレイ（Quick Race等）でVR表示とトラッキングが正常か確認してからサーバー等に進む
 
-### Step VR-5: 視点の再センタリング
+### Step VR-6: 視点の再センタリング
 
 VR起動直後は視点の位置がコックピットとズレていることがある（例: 運転席の左右どちらかにオフセットした状態で表示される）。これは異常ではなく、単に視点の基準がリセットされていないだけ。
 
@@ -673,7 +695,7 @@ VR起動直後は視点の位置がコックピットとズレていることが
 - ホイールコントローラーを使っている場合、Content Manager の Controls 設定で任意のボタンに「recenter view in VR」を割り当てておくと、走行中いつでもワンボタンで再センタリングできて便利。
 - それでもズレが残る場合は、VR内でマウスカーソルを画面右端に寄せて出てくるアプリ一覧からヘルメットアイコンのアプリを開き、座席位置（前後・左右・上下オフセット）を手動調整する。
 
-### Step VR-6: 音声を Quest 3S から出力する
+### Step VR-7: 音声を Quest 3S から出力する
 
 デフォルトのままだと AC の音声は PC 本体のスピーカーから出て、Quest 3S 側は無音になる。これは Wine が使う音声サーバーと WiVRn の音声出力（`wivrn.sink`）が別々のシステムに分かれていることが原因。
 
