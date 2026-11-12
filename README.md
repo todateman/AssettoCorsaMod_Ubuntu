@@ -446,6 +446,21 @@ FUEL_LHV=43                 ; 低位発熱量 MJ/kg（ガソリン）
 
 ---
 
+## Step 12: HUROSIKI 専用車両 MOD（実走ログから生成）
+
+UCM 2016 の流用ではなく、HUROSIKI の仕様書と、もてぎオーバルの実走ログから生成した専用車両 `emc_hurosiki` を使う方法。
+前2輪・後1輪の寸法、加速・惰行・燃費（実測 1150 km/L）を再現する。
+
+```bash
+cd ~/AssettoCorsaMod_Ubuntu/hurosiki
+./install.sh --build
+```
+
+Content Manager で車両 **HUROSIKI (Honda Eco Mileage Challenge)**、コース **Tochigi Oval** を選んで走行する。
+同定方法・AC 内での合わせ込み手順・実車との違いは [hurosiki/README.md](hurosiki/README.md) を参照。
+
+---
+
 ## UCM 2016 EMC MOD 適用済みパラメータ一覧
 
 `ucm_2016_EMC_MOD` として適用した設定値の記録。設定ファイルのコピーはローカル限定で `~/AssettoCorsaMod_Ubuntu/ucm_2016_EMC_MOD_settings/` に保存済み。
