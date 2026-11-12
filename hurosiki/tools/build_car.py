@@ -10,7 +10,8 @@ import os
 import shutil
 
 import build_model
-from emc_common import BUILD_DIR, G, load_params
+from emc_common import (BUILD_DIR, G, load_params, resistance, torque_points,
+                        variants)
 
 
 def fmt(v):
@@ -44,28 +45,26 @@ def vec(*vals):
     return ",".join("%.4f" % v for v in vals)
 
 
-def power_curve(idn, assumed, tune):
-    """power.lut の点列。同定範囲より下は一定（遠心クラッチ滑り域）、上は最後の傾きで外挿。"""
-    pts = [(r, t * tune["torque_scale"]) for r, t in idn["torque_curve"]]
-    low = pts[0][1]
-    slope = (pts[-1][1] - pts[-2][1]) / (pts[-1][0] - pts[-2][0])
-    limiter = assumed["limiter_rpm"]
-    out = [(0, round(low, 3)), (1000, round(low, 3))]
-    out += [(r, round(t, 3)) for r, t in pts]
-    r = pts[-1][0]
-    while r + 250 <= limiter:
-        r += 250
-        out.append((r, round(max(pts[-1][1] + slope * (r - pts[-1][0]), 0.0), 3)))
-    out.append((limiter + 500, 0.0))
+def power_curve(params):
+    """power.lut の点列。最初の点より低回転は一定（遠心クラッチ滑り域）、リミッターの先は 0。"""
+    pts = torque_points(params, for_ac=True)
+    out = [(0, pts[0][1])] + pts
+    out.append((params["assumed"]["limiter_rpm"] + 500, 0.0))
     return out
 
 
 def build():
+    """全バリエーションを生成する。"""
     p = load_params()
-    spec, assumed, tune, idn = p["spec"], p["assumed"], p["ac_tuning"], p["identified"]
-    if not idn:
+    if not p["identified"]:
         raise SystemExit("先に analyze_log.py を実行してください")
-    car_id = p["car_id"]
+    return [build_variant(p, var) for var in variants(p)]
+
+
+def build_variant(p, var):
+    """1車両分のフォルダを生成する。var は走行抵抗の違いによるバリエーション。"""
+    spec, assumed, tune, idn = p["spec"], p["assumed"], p["ac_tuning"], p["identified"]
+    car_id = var["car_id"]
     car_dir = os.path.join(BUILD_DIR, car_id)
     if os.path.isdir(car_dir):
         shutil.rmtree(car_dir)
@@ -91,7 +90,7 @@ def build():
     steer_arm = 0.08  # ナックルアーム長 [m]（suspensions.ini の WBTYRE_STEER と一致させる）
     files["car.ini"] = ini([
         ("HEADER", [("VERSION", 2)]),
-        ("INFO", [("SCREEN_NAME", p["screen_name"]), ("SHORT_NAME", "HUROSIKI")]),
+        ("INFO", [("SCREEN_NAME", var["name"]), ("SHORT_NAME", "HUROSIKI")]),
         ("BASIC", [
             ("GRAPHICS_OFFSET", vec(0, -cg_h, gfx_z), "3Dモデル原点と重心のずれ"),
             ("GRAPHICS_PITCH_ROTATION", 0.0),
@@ -137,7 +136,7 @@ def build():
     ])
 
     # ------------------------------------------------------------ engine
-    curve = power_curve(idn, assumed, tune)
+    curve = power_curve(p)
     files["power.lut"] = lut(curve)
     limiter = assumed["limiter_rpm"]
     files["engine.ini"] = ini([
@@ -159,7 +158,9 @@ def build():
         ]),
         ("DAMAGE", [
             ("TURBO_BOOST_THRESHOLD", 1.5), ("TURBO_DAMAGE_K", 5),
-            ("RPM_THRESHOLD", limiter + 2000), ("RPM_DAMAGE_K", 1),
+            # 下りでは車輪に回されてリミッターを大きく超える（75km/hで約9000rpm）。実車は遠心クラッチが
+            # 切れてエンジンは止まっているので、過回転による損傷は起こさない
+            ("RPM_THRESHOLD", 30000), ("RPM_DAMAGE_K", 0),
         ]),
     ])
 
@@ -177,8 +178,10 @@ def build():
         ("CLUTCH", [("MAX_TORQUE", 20)]),
         ("AUTOCLUTCH", [
             ("UPSHIFT_PROFILE", "NONE"), ("DOWNSHIFT_PROFILE", "NONE"), ("USE_ON_CHANGES", 0),
-            ("MIN_RPM", 1800, "遠心クラッチのつながり始め"),
-            ("MAX_RPM", 2500, "遠心クラッチの直結回転数（実走ログで約2500rpm）"),
+            # 実車は約2500rpmで滑るが、AC では滑り中の駆動力が「その回転数のトルク」になるため、
+            # 低速（〜10km/h相当）の駆動力が出る低い回転数でつながるようにしている
+            ("MIN_RPM", assumed["clutch_engage_rpm"][0], "遠心クラッチのつながり始め"),
+            ("MAX_RPM", assumed["clutch_engage_rpm"][1], "遠心クラッチの直結回転数"),
             ("FORCED_ON", 1, "遠心クラッチなのでオートクラッチを常時有効"),
         ]),
         ("AUTOBLIP", [("ELECTRONIC", 0), ("POINT_0", 10), ("POINT_1", 150), ("POINT_2", 180), ("LEVEL", 0.0)]),
@@ -238,8 +241,8 @@ def build():
     # ------------------------------------------------------------ tyres
     # AC: 抵抗力 = 荷重 * RR0 / 1000。同定値は減速度ベースなので回転慣性の分を掛けて力に直す
     rot = assumed["rotating_mass_factor"]
-    rot *= idn.get("replay_resistance_scale", 1.0)  # 通し再生で決めた走行抵抗の補正
-    rr0 = idn["crr"] * 1000.0 * rot * tune["rolling_resistance_scale"]
+    c0, aero_k = resistance(p, var["resistance"], for_ac=True)  # バリエーションごとの走行抵抗（減速度の係数）
+    rr0 = c0 / G * 1000.0 * rot
     grip = assumed["tyre_grip"]
 
     def tyre(inertia):
@@ -294,7 +297,7 @@ def build():
 
     # ------------------------------------------------------------ aero
     # 抗力 = 0.5 * rho * v^2 * (CHORD*SPAN) * CD。CD=1 として面積に CdA を入れる。
-    cda_ac = 2 * idn["aero_k"] * mass * rot / assumed["ac_air_density"] * tune["cda_scale"]
+    cda_ac = 2 * aero_k * mass * rot / assumed["ac_air_density"]
     files["aero.ini"] = ini([
         ("HEADER", [("VERSION", 3)]),
         ("WING_0", [
@@ -399,14 +402,15 @@ def build():
     powers = [(r, t * r * 2 * math.pi / 60 / 745.7) for r, t in curve]  # 馬力
     peak_p = max(pw for _, pw in powers)
     ui = {
-        "name": p["screen_name"],
+        "name": var["name"],
         "brand": "EMC",
         "description": (
             "ホンダエコマイレッジチャレンジ参戦車両 HUROSIKI（2025年仕様）。<br><br>"
             "前2輪・後1輪、CFRPモノコック、4サイクルFIエンジン、遠心クラッチ、ギヤ比 %.1f。<br>"
-            "物理データはモビリティリゾートもてぎ オーバルコースの実走ログ（%.0f km/L）から同定。<br><br>"
-            "走り方: 約16〜25km/hから33〜35km/hまで全開で加速し、あとはアクセルを離して惰行する。"
-            % (spec["gear_ratio"], idn["km_per_liter"])),
+            "加速力はモビリティリゾートもてぎ オーバルコースの実走ログ（%.0f km/L）から同定。<br>"
+            "走行抵抗: %s。<br><br>"
+            "走り方: 全開で加速し、あとはアクセルを離して惰行する。EMC Logger アプリが加速・停止の合図を出す。"
+            % (spec["gear_ratio"], idn["km_per_liter"], var["note"])),
         "tags": ["eco", "mileage", "prototype", "three-wheeler", "rwd", "Japan"],
         "class": "street",
         "specs": {
@@ -432,7 +436,7 @@ def build():
         json.dump({"skinname": "White", "drivername": "", "country": "Japan", "team": "", "number": "0",
                    "priority": 1}, f, ensure_ascii=False, indent=2)
 
-    print("生成しました: %s" % car_dir)
+    print("生成しました: %s（%s）" % (car_dir, var["note"]))
     print("  総重量 %.1f kg / タイヤ半径 %.4f m / ギヤ比 %.1f" % (mass, radius, spec["gear_ratio"]))
     print("  CdA(AC) %.4f m2 / RR0 %.2f / CONSUMPTION %.3e" % (
         cda_ac, rr0, idn["consumption"] * tune["consumption_scale"]))

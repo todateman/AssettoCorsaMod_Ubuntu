@@ -11,7 +11,8 @@ import statistics as st
 import sys
 
 from emc_common import (DEFAULT_LOG, G, Elevation, interp, lap_position,
-                        lap_starts, load_log, load_params, synced_rpm)
+                        lap_starts, load_log, load_params, resistance,
+                        synced_rpm, torque_points)
 
 DT = 0.02  # 積分刻み [s]
 
@@ -19,31 +20,26 @@ DT = 0.02  # 積分刻み [s]
 class CarModel:
     """params.json の値で作る縦方向の車両モデル（AC に入れる値と同じもの）。"""
 
-    def __init__(self, params):
+    def __init__(self, params, profile="identified"):
         idn, spec, assumed, tune = (params["identified"], params["spec"],
                                     params["assumed"], params["ac_tuning"])
         self.mass = idn["total_mass"]
         self.m_eff = self.mass * assumed["rotating_mass_factor"]
         self.radius = idn["tyre_radius"]
         self.gear = spec["gear_ratio"]
-        # replay_resistance_scale: 通し再生で速度波形が最も合うように決めた走行抵抗の補正倍率
-        scale = idn.get("replay_resistance_scale", 1.0)
-        self.c0 = idn["crr"] * G * scale * tune["rolling_resistance_scale"]
-        self.k = idn["aero_k"] * scale * tune["cda_scale"]
-        self.rpms = [p[0] for p in idn["torque_curve"]]
-        self.torques = [p[1] * tune["torque_scale"] for p in idn["torque_curve"]]
-        self.consumption = idn["consumption"] * tune["consumption_scale"]
+        # 走行抵抗（profile で切り替え。identified は通し再生の補正倍率込み）
+        self.c0, self.k = resistance(params, profile)
+        points = torque_points(params)
+        self.rpms = [p[0] for p in points]
+        self.torques = [p[1] for p in points]
+        self.consumption = idn["consumption"]
         self.start_delay = idn["engine_start_delay_s"]
         self.limiter = assumed["limiter_rpm"]
 
     def torque(self, rpm):
-        """エンジン軸トルク [Nm]。同定範囲より低回転側は一定（遠心クラッチの滑り域）。"""
+        """エンジン軸トルク [Nm]。最初の点より低回転は一定（遠心クラッチの滑り域）。"""
         if rpm >= self.limiter:
             return 0.0
-        if rpm > self.rpms[-1]:
-            # 同定範囲より上は最後の傾きで外挿する
-            slope = (self.torques[-1] - self.torques[-2]) / (self.rpms[-1] - self.rpms[-2])
-            return max(self.torques[-1] + slope * (rpm - self.rpms[-1]), 0.0)
         return interp(self.rpms, self.torques, rpm)
 
     def step(self, v, gas, slope, dt):
@@ -114,7 +110,7 @@ def calibrate_resistance(params, log):
     best = (float("inf"), 1.0)
     for step in range(88, 109):
         idn["replay_resistance_scale"] = step / 100.0
-        car = CarModel(dict(params, identified=idn))
+        car = CarModel(dict(params, identified=idn))  # c0, k に倍率が反映される
         stats, _, _ = replay(car, log, idn)
         best = min(best, (stats["rms_kmh"], step / 100.0))
     return best[1], best[0]

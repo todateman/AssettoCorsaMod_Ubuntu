@@ -1,53 +1,95 @@
 # -*- coding: utf-8 -*-
-"""EMC Logger: エコマイレッジ走行の記録・燃費表示用 Assetto Corsa アプリ。
+"""EMC Logger: エコマイレッジ走行の走行支援・記録用 Assetto Corsa アプリ。
 
-- 速度・回転数・アクセル開度・位置を約10HzでCSVに記録する
-- 燃料は AC と同じ式 (rpm * gas * CONSUMPTION / 1000 [L/s]) をアプリ側で倍精度積算する
+- 走行支援: 走行戦略書と同じ考え方で「加速」「停止」の合図を大きく表示する
+  （設定は strategies/<コース>_<レイアウト>_<車両>.json。tools/make_strategy.py が作る）
+- 記録: 速度・回転数・アクセル開度・位置・合図を約10HzでCSVに保存する（logs/）
+- 燃費: 燃料は AC と同じ式 (rpm * gas * CONSUMPTION / 1000 [L/s]) をアプリ側で倍精度積算する
   （数十ml規模の消費は AC 本体の燃料計では桁落ちして読めないため）
-- 走行距離と積算燃料から km/L を表示する
 
-CSV は apps/python/emc_logger/logs/ に保存される。
 AC 内蔵の Python 3.3 で動くため、新しい構文（f文字列など）は使わない。
+AC の標準フォントは日本語を表示できないので、画面の文字は英数字にしている。
 """
+import json
 import os
+import sys
 import time
 
 import ac
 import acsys
 
-APP_NAME = "EMC Logger"
-LOG_INTERVAL = 0.1          # CSV 記録間隔 [s]
-DEFAULT_CONSUMPTION = 3.5e-5
-
 app_dir = os.path.dirname(os.path.abspath(__file__))
+if app_dir not in sys.path:
+    sys.path.insert(0, app_dir)
+import emc_cues  # noqa: E402
+
+APP_NAME = "EMC Logger"
+LOG_INTERVAL = 0.1          # CSV 記録・表示更新の間隔 [s]
+DEFAULT_CONSUMPTION = 3.5e-5
+GAS_ON = 0.5                # これ以上のアクセル開度を「加速中」とみなす
+WIDTH, HEIGHT = 330, 300
+
+# 合図の表示: 種別 → (文字列の書式, 背景色 RGB)
+CUE_STYLE = {
+    emc_cues.ACCEL: ("ACCEL!", (0.0, 0.55, 0.1)),
+    emc_cues.STOP: ("STOP!", (0.75, 0.0, 0.0)),
+    emc_cues.BRAKE: ("BRAKE! >%.0f", (0.8, 0.4, 0.0)),
+    emc_cues.CUT_AT: ("CREST CUT %.1f", (0.1, 0.1, 0.1)),
+    emc_cues.STOP_AT: ("STOP AT %.1f", (0.1, 0.1, 0.1)),
+    emc_cues.COAST_CREST: ("COAST TO CREST", (0.0, 0.15, 0.4)),
+    emc_cues.COAST: ("COAST", (0.1, 0.1, 0.1)),
+}
 
 state = {
+    "window": None,
     "consumption": DEFAULT_CONSUMPTION,
+    "limiter": 1e9,
     "time": 0.0,        # 計測開始からの時間 [s]
     "dist": 0.0,        # 走行距離 [m]
     "fuel_ml": 0.0,     # 積算燃料 [ml]
     "gas_time": 0.0,    # アクセルを踏んでいた時間 [s]
+    "starts": 0,        # 加速（始動）の回数
+    "gas_was_on": False,
     "since_log": 0.0,
     "file": None,
     "labels": {},
+    "engine": None,     # 合図ロジック（設定が無いコースでは None）
+    "lap_m": 0.0,
+    "cue": "",
+    "colour": (0.1, 0.1, 0.1),
 }
 
 
-def read_consumption(car_name):
-    """車両の data/car.ini から [FUEL] CONSUMPTION を読む（data.acd 化された車は既定値）。"""
-    path = os.path.join("content", "cars", car_name, "data", "car.ini")
+def read_car_value(car_name, filename, section, key, default):
+    """車両の data フォルダの ini から値を読む（data.acd 化された車は既定値）。"""
+    path = os.path.join("content", "cars", car_name, "data", filename)
     try:
-        section = ""
+        current = ""
         with open(path, "r", errors="ignore") as f:
             for line in f:
                 line = line.split(";")[0].strip()
                 if line.startswith("["):
-                    section = line.strip("[]").upper()
-                elif section == "FUEL" and line.upper().startswith("CONSUMPTION"):
+                    current = line.strip("[]").upper()
+                elif current == section and line.upper().startswith(key + "="):
                     return float(line.split("=")[1])
     except Exception:
         pass
-    return DEFAULT_CONSUMPTION
+    return default
+
+
+def load_strategy():
+    """コース・レイアウト・車両に合う走行支援設定を読む。無ければ None。"""
+    track = ac.getTrackName(0)
+    layout = ac.getTrackConfiguration(0)
+    car = ac.getCarName(0)
+    folder = os.path.join(app_dir, "strategies")
+    names = ["%s_%s_%s.json" % (track, layout, car), "%s_%s.json" % (track, layout)]
+    for name in names:
+        path = os.path.join(folder, name)
+        if os.path.isfile(path):
+            with open(path, "r") as f:
+                return json.load(f)
+    return None
 
 
 def open_log():
@@ -58,7 +100,7 @@ def open_log():
         os.makedirs(log_dir)
     name = "emc_%s_%s_%s.csv" % (time.strftime("%Y%m%d_%H%M%S"), ac.getCarName(0), ac.getTrackName(0))
     f = open(os.path.join(log_dir, name), "w")
-    f.write("time_s,speed_kmh,rpm,gas,brake,gear,dist_m,fuel_ml,lap,spline,x,y,z\n")
+    f.write("time_s,speed_kmh,rpm,gas,brake,gear,dist_m,fuel_ml,lap,spline,x,y,z,cue\n")
     state["file"] = f
 
 
@@ -75,26 +117,59 @@ def reset(*args):
     """計測をリセットして新しい CSV に切り替える。"""
     state["time"] = state["dist"] = state["fuel_ml"] = state["gas_time"] = 0.0
     state["since_log"] = 0.0
+    state["starts"] = 0
+    if state["engine"] is not None:
+        state["engine"].crest_speeds = {}
     open_log()
 
 
 def acMain(ac_version):
     window = ac.newApp(APP_NAME)
-    ac.setSize(window, 230, 190)
-    rows = ["speed", "rpm", "dist", "fuel", "kmpl", "gas_time"]
+    state["window"] = window
+    ac.setSize(window, WIDTH, HEIGHT)
+
+    cue = ac.addLabel(window, "")
+    ac.setPosition(cue, 12, 34)
+    ac.setFontSize(cue, 34)
+    state["labels"]["cue"] = cue
+
+    rows = ["speed", "pos", "crest", "fuel", "kmpl", "gas"]
     for i, key in enumerate(rows):
         label = ac.addLabel(window, "")
-        ac.setPosition(label, 12, 32 + i * 20)
-        ac.setFontSize(label, 15)
+        ac.setPosition(label, 12, 92 + i * 27)
+        ac.setFontSize(label, 20)
         state["labels"][key] = label
+
     button = ac.addButton(window, "RESET")
-    ac.setPosition(button, 12, 156)
-    ac.setSize(button, 206, 24)
+    ac.setPosition(button, 12, HEIGHT - 34)
+    ac.setSize(button, WIDTH - 24, 24)
     ac.addOnClickedListener(button, reset)
 
-    state["consumption"] = read_consumption(ac.getCarName(0))
+    car = ac.getCarName(0)
+    state["consumption"] = read_car_value(car, "car.ini", "FUEL", "CONSUMPTION", DEFAULT_CONSUMPTION)
+    state["limiter"] = read_car_value(car, "engine.ini", "ENGINE_DATA", "LIMITER", 1e9)
+    try:
+        strategy = load_strategy()
+        if strategy is not None:
+            state["engine"] = emc_cues.CueEngine(strategy)
+            state["lap_m"] = strategy["lap_m"]
+    except Exception as e:
+        ac.log("EMC Logger: strategy load error: %s" % e)
     open_log()
     return APP_NAME
+
+
+def update_cue(speed, gas, spline):
+    """合図を更新する。設定の無いコースでは速度だけの簡易表示にする。"""
+    engine = state["engine"]
+    if engine is None:
+        state["cue"], state["colour"] = "NO STRATEGY", (0.1, 0.1, 0.1)
+        return ""
+    code, value = engine.update(spline * state["lap_m"], speed, gas >= GAS_ON)
+    text, colour = CUE_STYLE[code]
+    state["cue"] = (text % value) if "%" in text else text
+    state["colour"] = colour
+    return code
 
 
 def acUpdate(delta_t):
@@ -102,13 +177,27 @@ def acUpdate(delta_t):
         speed = ac.getCarState(0, acsys.CS.SpeedKMH)
         rpm = ac.getCarState(0, acsys.CS.RPM)
         gas = ac.getCarState(0, acsys.CS.Gas)
+        spline = ac.getCarState(0, acsys.CS.NormalizedSplinePosition)
 
-        # 積算（AC の燃料消費式と同じ）
+        # 積算（AC の燃料消費式と同じ。リミッター以上は燃料カットなので数えない）
         state["time"] += delta_t
         state["dist"] += speed / 3.6 * delta_t
-        state["fuel_ml"] += rpm * gas * state["consumption"] * delta_t
-        if gas > 0.05:
+        if rpm < state["limiter"]:
+            state["fuel_ml"] += rpm * gas * state["consumption"] * delta_t
+        gas_on = gas >= GAS_ON
+        if gas_on:
             state["gas_time"] += delta_t
+            if not state["gas_was_on"]:
+                state["starts"] += 1
+        state["gas_was_on"] = gas_on
+
+        code = update_cue(speed, gas, spline)
+
+        # 背景色は AC が毎フレーム戻すので、毎回設定する
+        window = state["window"]
+        colour = state["colour"]
+        ac.setBackgroundColor(window, colour[0], colour[1], colour[2])
+        ac.setBackgroundOpacity(window, 0.85)
 
         state["since_log"] += delta_t
         if state["since_log"] < LOG_INTERVAL:
@@ -116,26 +205,33 @@ def acUpdate(delta_t):
         state["since_log"] = 0.0
 
         labels = state["labels"]
-        ac.setText(labels["speed"], "Speed   %5.1f km/h" % speed)
-        ac.setText(labels["rpm"], "RPM     %5.0f" % rpm)
-        ac.setText(labels["dist"], "Dist    %6.0f m" % state["dist"])
-        ac.setText(labels["fuel"], "Fuel    %6.2f ml" % state["fuel_ml"])
-        if state["fuel_ml"] > 0.01:
-            ac.setText(labels["kmpl"], "Economy %6.0f km/L" % (state["dist"] / state["fuel_ml"]))
+        ac.setText(labels["cue"], state["cue"])
+        ac.setText(labels["speed"], "Speed  %5.1f km/h  %4.0f rpm" % (speed, rpm))
+        engine = state["engine"]
+        if engine is not None:
+            ac.setText(labels["pos"], "Pos    %5.0f m" % (spline * state["lap_m"]))
+            crest = "  ".join("%s %.1f" % (c["name"][:3], engine.crest_speeds[c["name"]])
+                              for c in engine.crests if c["name"] in engine.crest_speeds)
+            ac.setText(labels["crest"], "Crest  " + (crest or "--"))
         else:
-            ac.setText(labels["kmpl"], "Economy    --- km/L")
-        ac.setText(labels["gas_time"], "Gas on  %5.1f s" % state["gas_time"])
+            ac.setText(labels["pos"], "Pos    %5.3f" % spline)
+            ac.setText(labels["crest"], "")
+        ac.setText(labels["fuel"], "Fuel   %6.2f ml  %5.0f m" % (state["fuel_ml"], state["dist"]))
+        if state["fuel_ml"] > 0.01:
+            ac.setText(labels["kmpl"], "Econ   %6.0f km/L" % (state["dist"] / state["fuel_ml"]))
+        else:
+            ac.setText(labels["kmpl"], "Econ      --- km/L")
+        ac.setText(labels["gas"], "Burn   %2d times  %5.1f s" % (state["starts"], state["gas_time"]))
 
         if state["file"] is not None:
             pos = ac.getCarState(0, acsys.CS.WorldPosition)
-            state["file"].write("%.2f,%.2f,%.0f,%.3f,%.3f,%d,%.1f,%.4f,%d,%.5f,%.2f,%.3f,%.2f\n" % (
+            state["file"].write("%.2f,%.2f,%.0f,%.3f,%.3f,%d,%.1f,%.4f,%d,%.5f,%.2f,%.3f,%.2f,%s\n" % (
                 state["time"], speed, rpm, gas,
                 ac.getCarState(0, acsys.CS.Brake),
                 ac.getCarState(0, acsys.CS.Gear),
                 state["dist"], state["fuel_ml"],
                 ac.getCarState(0, acsys.CS.LapCount),
-                ac.getCarState(0, acsys.CS.NormalizedSplinePosition),
-                pos[0], pos[1], pos[2]))
+                spline, pos[0], pos[1], pos[2], code))
     except Exception as e:
         ac.log("EMC Logger error: %s" % e)
 

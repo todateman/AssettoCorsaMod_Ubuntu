@@ -17,7 +17,8 @@ import os
 import statistics as st
 import sys
 
-from emc_common import G, interp, load_params, synced_rpm
+from emc_common import (G, find_variant, interp, load_params, resistance,
+                        synced_rpm, torque_points, variants)
 
 AC_LOG_GLOB = os.path.expanduser(
     "~/.local/share/Steam/steamapps/common/assettocorsa/apps/python/emc_logger/logs/*.csv")
@@ -88,9 +89,11 @@ def main():
     n = log["n"]
     print("AC ログ: %s (%d 行, %.0f 秒)" % (path, n, log["time_s"][-1]))
 
-    scale = idn.get("replay_resistance_scale", 1.0)
-    target_c0 = idn["crr"] * G * scale
-    target_k = idn["aero_k"] * scale
+    # 比較相手は、ログのファイル名に含まれる車両（バリエーション）の狙いの走行抵抗
+    car_id = next((v["car_id"] for v in sorted(variants(params), key=lambda v: -len(v["car_id"]))
+                   if v["car_id"] in os.path.basename(path)), params["car_id"])
+    target_c0, target_k = resistance(params, find_variant(params, car_id)["resistance"])
+    print("比較対象の車両: %s" % car_id)
     suggest = {}
 
     # ---------------------------------------------------------------- 惰行
@@ -132,8 +135,9 @@ def main():
     # ---------------------------------------------------------------- 加速
     radius, gear = idn["tyre_radius"], spec["gear_ratio"]
     m_eff_ratio = assumed["rotating_mass_factor"]
-    rpms = [p[0] for p in idn["torque_curve"]]
-    tqs = [p[1] for p in idn["torque_curve"]]
+    curve = torque_points(params)
+    rpms = [p[0] for p in curve]
+    tqs = [p[1] for p in curve]
     drive = [log["gas"][i] > 0.9 and log["v"][i] > MIN_SPEED for i in range(n)]
     ratios = []
     work_sum = fuel_sum = 0.0

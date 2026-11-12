@@ -143,3 +143,66 @@ def lap_position(log, starts, lap_length, i):
     if lap == 1 and 2 in starts:
         return log["dist"][i] - starts[2] + lap_length
     return log["dist"][i] - starts[lap]
+
+
+def variants(params):
+    """車両バリエーションの一覧。各要素に car_id を補って返す。"""
+    out = []
+    for var in params["variants"]:
+        var = dict(var)
+        var["car_id"] = params["car_id"] + var["suffix"]
+        out.append(var)
+    return out
+
+
+def find_variant(params, car_id=None):
+    """car_id（省略時は先頭）に対応するバリエーション。"""
+    items = variants(params)
+    if car_id is None:
+        return items[0]
+    for var in items:
+        if var["car_id"] == car_id:
+            return var
+    raise KeyError("未定義の車両です: %s" % car_id)
+
+
+def resistance(params, profile="identified", for_ac=False):
+    """走行抵抗の係数 (c0 [m/s2], k [1/m]) を返す。減速度 = c0 + k*v^2。
+
+    for_ac=True のときだけ AC 合わせ込み倍率（ac_tuning）を掛ける（AC に書き出す値）。
+    """
+    idn, tune = params["identified"], params["ac_tuning"]
+    if profile == "identified":
+        scale = idn.get("replay_resistance_scale", 1.0)
+        crr, k = idn["crr"] * scale, idn["aero_k"] * scale
+    else:
+        prof = params["resistance_profiles"][profile]
+        crr, k = prof["crr"], prof["aero_k"]
+    if not for_ac:
+        return crr * G, k
+    return crr * G * tune["rolling_resistance_scale"], k * tune["cda_scale"]
+
+
+def torque_points(params, for_ac=False):
+    """エンジン軸トルク曲線 [(直結rpm, Nm), ...]。power.lut とシミュレーションで共通に使う。
+
+    中速域は実走ログ同定値。ログの点数が足りない低速・高速域は assumed の加速度表で補う。
+    最初の点より低回転は一定、最後の点の先はリミッターまで同じ傾きで延ばす。
+    """
+    idn, spec, assumed = params["identified"], params["spec"], params["assumed"]
+    radius, gear = idn["tyre_radius"], spec["gear_ratio"]
+    m_eff = idn["total_mass"] * assumed["rotating_mass_factor"]
+    scale = params["ac_tuning"]["torque_scale"] if for_ac else 1.0
+
+    def from_accel(kmh, acc):
+        return (round(synced_rpm(kmh / 3.6, radius, gear)), acc * m_eff * radius / gear)
+
+    mid = [(r, t) for r, t in idn["torque_curve"]]
+    low = [from_accel(*p) for p in assumed.get("low_speed_accel", [])]
+    high = [from_accel(*p) for p in assumed.get("high_speed_accel", [])]
+    pts = [p for p in low if p[0] < mid[0][0]] + mid + [p for p in high if p[0] > mid[-1][0]]
+    limiter = assumed["limiter_rpm"]
+    if pts[-1][0] < limiter:
+        slope = (pts[-1][1] - pts[-2][1]) / (pts[-1][0] - pts[-2][0])
+        pts.append((limiter, max(pts[-1][1] + slope * (limiter - pts[-1][0]), 0.0)))
+    return [(r, round(t * scale, 3)) for r, t in pts if r <= limiter]

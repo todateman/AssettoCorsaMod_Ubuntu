@@ -1,6 +1,5 @@
 {
   "car_id": "emc_hurosiki",
-  "screen_name": "HUROSIKI (Honda Eco Mileage Challenge)",
   "spec": {
     "_comment": "HUROSIKI仕様書（2025年仕様）の値。単位は m / kg。tyre_width は 20x1.75 タイヤとして仮置き",
     "length": 2.96,
@@ -25,19 +24,44 @@
     "cg_height": 0.2,
     "rear_track_physics": 0.1,
     "rotating_mass_factor": 1.03,
-    "limiter_rpm": 4500,
+    "limiter_rpm": 5500,
     "tyre_grip": 1.0,
     "ac_air_density": 1.184,
     "engine_inertia": 0.001,
     "steer_lock_deg": 90,
     "max_wheel_angle_deg": 15,
-    "brake_torque": 80
+    "brake_torque": 80,
+    "clutch_engage_rpm": [
+      1100,
+      1700
+    ],
+    "low_speed_accel": [
+      [
+        10,
+        1.23
+      ],
+      [
+        14,
+        1.02
+      ]
+    ],
+    "high_speed_accel": [
+      [
+        38,
+        0.53
+      ],
+      [
+        42,
+        0.42
+      ]
+    ],
+    "_comment_accel": "low/high_speed_accel は [km/h, m/s2]。もてぎのログで点数が足りない速度域を、走行戦略書（suzuka_strategy_2027.md の加速力の表。同じ LOG0672 の fit-accel と外挿）の値で補う"
   },
   "ac_tuning": {
-    "_comment": "AC内の走行テスト結果で合わせ込むための倍率（1.0 = 同定値そのまま）",
-    "rolling_resistance_scale": 1.0,
+    "_comment": "AC内の走行テスト結果で合わせ込むための倍率（1.0 = 狙いの値そのまま）。AC に書き出す値にだけ掛かり、机上の計算（simulate / make_strategy）には掛からない",
+    "rolling_resistance_scale": 0.75,
     "cda_scale": 1.0,
-    "torque_scale": 1.0,
+    "torque_scale": 0.96,
     "consumption_scale": 1.0
   },
   "identified": {
@@ -387,6 +411,77 @@
         "fuel_ml": 0.719
       }
     ],
-    "replay_resistance_scale": 0.97
+    "replay_resistance_scale": 0.98
+  },
+  "resistance_profiles": {
+    "_comment": "走行抵抗の切り替え。crr は転がり抵抗係数、aero_k は 0.5*rho*CdA/m [1/m]。identified は実走ログ同定値（identified セクション）を使う",
+    "suzuka2024_dry": {
+      "crr": 0.00107,
+      "aero_k": 0.000395,
+      "source": "2024年鈴鹿本番 LOG0277（走行戦略書の採用値）"
+    },
+    "motegi2026_rain": {
+      "crr": 0.00281,
+      "aero_k": 0.000309,
+      "source": "2026年全国大会 練習走行（雨。走行戦略書の雨の採用値）"
+    }
+  },
+  "variants": [
+    {
+      "suffix": "",
+      "name": "HUROSIKI (Motegi 2026)",
+      "resistance": "identified",
+      "note": "もてぎ2026決勝の実走ログから同定した走行抵抗"
+    },
+    {
+      "suffix": "_suzuka",
+      "name": "HUROSIKI (Suzuka dry)",
+      "resistance": "suzuka2024_dry",
+      "note": "走行戦略書の基準（2024年鈴鹿本番の走行抵抗）"
+    },
+    {
+      "suffix": "_rain",
+      "name": "HUROSIKI (Rain)",
+      "resistance": "motegi2026_rain",
+      "note": "走行戦略書の雨の走行抵抗",
+      "speed_cap_kmh": 55
+    }
+  ],
+  "strategy": {
+    "_comment": "走行支援の合図（EMC Logger）。値は走行戦略書 suzuka_strategy_2027.md に合わせる。位置は AC のコース（AIライン距離）で探す",
+    "on_kmh": 21,
+    "off_kmh": 29,
+    "restart_kmh": 5,
+    "cut_lag_s": 0.5,
+    "tracks": [
+      {
+        "track": "rt_suzuka",
+        "layout": "suzukaeast",
+        "laps": 8,
+        "start_m": 110,
+        "crests": [
+          {
+            "name": "S",
+            "search_m": [
+              1450,
+              1600
+            ],
+            "zone_before_m": 233,
+            "target_kmh": 14,
+            "coast_after": "dip"
+          },
+          {
+            "name": "DUNLOP",
+            "search_m": [
+              1800,
+              2000
+            ],
+            "zone_before_m": 136,
+            "target_kmh": 10,
+            "coast_after": "bottom"
+          }
+        ]
+      }
+    ]
   }
 }
