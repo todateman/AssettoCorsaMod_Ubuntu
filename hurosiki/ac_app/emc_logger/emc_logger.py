@@ -22,12 +22,16 @@ app_dir = os.path.dirname(os.path.abspath(__file__))
 if app_dir not in sys.path:
     sys.path.insert(0, app_dir)
 import emc_cues  # noqa: E402
+import emc_timer  # noqa: E402
 
 APP_NAME = "EMC Logger"
 LOG_INTERVAL = 0.1          # CSV 記録・表示更新の間隔 [s]
 DEFAULT_CONSUMPTION = 3.5e-5
 GAS_ON = 0.5                # これ以上のアクセル開度を「加速中」とみなす
 WIDTH, HEIGHT = 330, 300
+TIMER_HEIGHT = 124          # 制限時間のあるコースで、時間の表示に足す高さ
+MARGIN_LOW_S = 30.0         # ゴールの見込みの余裕がこれを切ったら黄色、間に合わなければ赤
+WHITE, YELLOW, RED = (1.0, 1.0, 1.0), (1.0, 0.85, 0.1), (1.0, 0.25, 0.2)
 
 # 合図の表示: 種別 → (文字列の書式, 背景色 RGB)
 CUE_STYLE = {
@@ -58,6 +62,8 @@ state = {
     "labels": {},
     "engine": None,     # 合図ロジック（設定が無いコースでは None）
     "lap_m": 0.0,
+    "timer": None,      # 制限時間の計時（設定が無いコースでは None）
+    "last_pos": None,   # 直前のフレームの車の位置（計時用）
     "cue": "",
     "colour": (0.1, 0.1, 0.1),
 }
@@ -123,28 +129,75 @@ def reset(*args):
     state["starts"] = 0
     if state["engine"] is not None:
         state["engine"].crest_speeds = {}
+    if state["timer"] is not None:
+        state["timer"].clear()
     open_log()
+
+
+def update_timer(delta_t, spline, speed, gas_on):
+    """制限時間の計時を 1 フレーム進める。"""
+    timer = state["timer"]
+    if timer is None:
+        return
+    p = ac.getCarState(0, acsys.CS.WorldPosition)
+    q = state["last_pos"]
+    moved = 0.0 if q is None else ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2) ** 0.5
+    state["last_pos"] = (p[0], p[1], p[2])
+    if timer.update(delta_t, spline, speed, gas_on, moved):
+        reset()     # 走り直し。燃料・距離・ログも最初から
+        timer.update(delta_t, spline, speed, gas_on, 0.0)
+
+
+def show_timer():
+    timer = state["timer"]
+    margin = timer.left() if timer.state == emc_timer.FINISHED else timer.margin()
+    colour = WHITE
+    if timer.left() < 0.0 or (margin is not None and margin < 0.0):
+        colour = RED
+    elif margin is not None and margin < MARGIN_LOW_S and timer.state == emc_timer.RUN:
+        colour = YELLOW
+    for key, text in zip(("time", "left", "finish", "need"), timer.rows()):
+        ac.setText(state["labels"][key], text)
+        ac.setFontColor(state["labels"][key], colour[0], colour[1], colour[2], 1.0)
 
 
 def acMain(ac_version):
     window = ac.newApp(APP_NAME)
     state["window"] = window
-    ac.setSize(window, WIDTH, HEIGHT)
+
+    try:
+        strategy = load_strategy()
+        if strategy is not None:
+            state["engine"] = emc_cues.CueEngine(strategy)
+            state["lap_m"] = strategy["lap_m"]
+            if "time_limit_s" in strategy:
+                state["timer"] = emc_timer.RaceTimer(strategy)
+    except Exception as e:
+        ac.log("EMC Logger: strategy load error: %s" % e)
+    extra = TIMER_HEIGHT if state["timer"] is not None else 0   # 時間の表示があるコースだけ縦に広げる
+    ac.setSize(window, WIDTH, HEIGHT + extra)
 
     cue = ac.addLabel(window, "")
     ac.setPosition(cue, 12, 34)
     ac.setFontSize(cue, 34)
     state["labels"]["cue"] = cue
 
+    if extra:
+        for key, y, size in (("time", 86, 32), ("left", 126, 24), ("finish", 156, 20), ("need", 182, 20)):
+            label = ac.addLabel(window, "")
+            ac.setPosition(label, 12, y)
+            ac.setFontSize(label, size)
+            state["labels"][key] = label
+
     rows = ["speed", "pos", "crest", "fuel", "kmpl", "gas"]
     for i, key in enumerate(rows):
         label = ac.addLabel(window, "")
-        ac.setPosition(label, 12, 92 + i * 27)
+        ac.setPosition(label, 12, 92 + extra + i * 27)
         ac.setFontSize(label, 20)
         state["labels"][key] = label
 
     button = ac.addButton(window, "RESET")
-    ac.setPosition(button, 12, HEIGHT - 34)
+    ac.setPosition(button, 12, HEIGHT + extra - 34)
     ac.setSize(button, WIDTH - 24, 24)
     ac.addOnClickedListener(button, reset)
 
@@ -154,13 +207,6 @@ def acMain(ac_version):
     if 0.0 < read_car_value(car, "car.ini", "FUEL_EXT", "KG_PER_LITER", 0.75) < 0.01:
         state["consumption"] /= 1000.0
     state["limiter"] = read_car_value(car, "engine.ini", "ENGINE_DATA", "LIMITER", 1e9)
-    try:
-        strategy = load_strategy()
-        if strategy is not None:
-            state["engine"] = emc_cues.CueEngine(strategy)
-            state["lap_m"] = strategy["lap_m"]
-    except Exception as e:
-        ac.log("EMC Logger: strategy load error: %s" % e)
     open_log()
     return APP_NAME
 
@@ -191,6 +237,7 @@ def acUpdate(delta_t):
         rpm = ac.getCarState(0, acsys.CS.RPM)
         gas = ac.getCarState(0, acsys.CS.Gas)
         spline = ac.getCarState(0, acsys.CS.NormalizedSplinePosition)
+        update_timer(delta_t, spline, speed, gas >= GAS_ON)
 
         # 積算（AC の燃料消費式と同じ。リミッター以上は燃料カットなので数えない）
         state["time"] += delta_t
@@ -220,6 +267,8 @@ def acUpdate(delta_t):
 
         labels = state["labels"]
         ac.setText(labels["cue"], state["cue"])
+        if state["timer"] is not None:
+            show_timer()
         ac.setText(labels["speed"], "Speed  %5.1f km/h  %4.0f rpm" % (speed, rpm))
         engine = state["engine"]
         if engine is not None:

@@ -18,7 +18,7 @@
 | `tools/build_model.py` | 仕様書の寸法から車体・車輪の 3D モデル（kn5）とテクスチャを生成 |
 | `tools/kn5_writer.py` / `kn5_reader.py` | kn5 ファイルの書き出し / 構造確認 |
 | `tools/compare_ac_log.py` | AC 内で記録した走行ログを実走同定値と比較し、合わせ込み倍率を提案 |
-| `ac_app/emc_logger/` | AC 内アプリ。加速・停止の合図（走行支援）、走行ログ記録、燃費（km/L）表示 |
+| `ac_app/emc_logger/` | AC 内アプリ。加速・停止の合図（走行支援）、制限時間の表示（広島コース）、走行ログ記録、燃費（km/L）表示 |
 | `install.sh` | 車両とアプリを AC に配置 |
 
 必要なもの: `python3` と `Pillow`（画像生成用）。それ以外は標準ライブラリのみです。

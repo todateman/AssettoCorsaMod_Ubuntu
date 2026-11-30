@@ -487,14 +487,15 @@
         ]
       },
       {
-        "_comment": "スーパーマイレッジカーチャレンジ広島（hiroshima/ のコース）。平坦なので頂上の設定は無し。on/off は、机上走行の平均に実走との差（×0.97）を掛けても25km/h以上になる組を選んだ。位置0はゴール、start_m はスタートライン。turns は折り返し（中では加速しない）。approach_m 手前からは、出口で on_kmh+margin_kmh を保てる速度まで先に加速し、slow_m 手前からは off_kmh で止める（進入は実走で問題のなかった 28km/h 以下）",
+        "_comment": "スーパーマイレッジカーチャレンジ広島（hiroshima/ のコース）。平坦なので頂上の設定は無し。on/off は、制限時間に 1 分あまりの余裕が残る組（公式チャートのゴール前の余裕 120 秒に近い安全側）。位置0はゴール、start_m はスタートライン。turns は折り返し（中では加速しない）。approach_m 手前からは、出口で on_kmh+margin_kmh を保てる速度まで先に加速し、slow_m 手前からは off_kmh で止める（進入は実走で問題のなかった 28km/h 以下）",
         "track": "emc_hiroshima",
         "layout": "",
         "laps": 8,
         "start_m": 241,
         "goal_m": 0,
-        "on_kmh": 22,
-        "off_kmh": 31,
+        "on_kmh": 21,
+        "off_kmh": 30,
+        "time_limit": {"_comment": "大会のラップチャート（周長 2337m × 8 周 − 183m = 18.513km、平均 25km/h）の制限時間 44:25.87。official_gap_m はスタートとゴールの差", "official_s": 2665.872, "official_gap_m": 183, "average_kmh": 25},
         "accel_lag_s": 0.5,
         "crests": [],
         "turns": [

@@ -27,7 +27,7 @@ fi
 if [ "${1:-}" = "--remove" ]; then
     rm -rf "$CARS_DST/$CAR_BASE" "$CARS_DST/${CAR_BASE}"_*
     # 走行ログ（logs/）は残す
-    rm -rf "$APP_DST/emc_logger.py" "$APP_DST/emc_cues.py" "$APP_DST/strategies"
+    rm -rf "$APP_DST/emc_logger.py" "$APP_DST/emc_cues.py" "$APP_DST/emc_timer.py" "$APP_DST/strategies"
     echo "削除しました: $CARS_DST/${CAR_BASE}*, $APP_DST のアプリ本体"
     exit 0
 fi
@@ -79,7 +79,7 @@ done
 
 # --- 走行支援・ロガーアプリ ---
 mkdir -p "$APP_DST/strategies"
-cp "$HERE/ac_app/emc_logger/emc_logger.py" "$HERE/ac_app/emc_logger/emc_cues.py" "$APP_DST/"
+cp "$HERE/ac_app/emc_logger/emc_logger.py" "$HERE/ac_app/emc_logger/emc_cues.py" "$HERE/ac_app/emc_logger/emc_timer.py" "$APP_DST/"
 if compgen -G "$HERE/build/strategies/*.json" > /dev/null; then
     rm -f "$APP_DST/strategies/"*.json
     cp "$HERE/build/strategies/"*.json "$APP_DST/strategies/"

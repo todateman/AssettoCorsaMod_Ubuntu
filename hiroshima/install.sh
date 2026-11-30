@@ -7,7 +7,7 @@
 #   ./install.sh --remove   配置したものを削除
 #
 # 既存のコース・車両・アプリ本体には手を加えない。EMC Logger が導入済みなら、
-# このコースの走行支援設定（strategies/emc_hiroshima_*.json）だけを追加する。
+# このコースの走行支援設定（制限時間を含む）（strategies/emc_hiroshima_*.json）だけを追加する。
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -20,6 +20,11 @@ if [ ! -d "$AC_DIR/content/tracks" ]; then
     echo "Assetto Corsa が見つかりません: $AC_DIR （環境変数 AC_DIR で指定できます）" >&2
     exit 1
 fi
+
+case "${1:-}" in
+    ""|--build|--remove) ;;
+    *) sed -n '2,/^set -/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//' ; exit 1 ;;   # 知らない引数では配置しない
+esac
 
 if [ "${1:-}" = "--remove" ]; then
     rm -rf "$DST"

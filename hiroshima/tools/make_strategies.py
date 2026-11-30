@@ -23,10 +23,11 @@ def main():
         with open(os.path.join(sys.argv[1], "%s_%s_%s.json" % (cfg["track"], cfg["layout"], var["car_id"])), "w", encoding="utf-8") as f:
             json.dump(strategy, f, ensure_ascii=False, indent=1)
         r = make_strategy.drive(strategy, tr, car)
-        avg = r["dist"] / r["time"] * 3.6 * track["event"]["desk_to_drive"]   # 実走との差を補正
-        print("  %-24s 机上走行 %d:%02d 平均 %.1f km/h（補正後） 燃料 %.1f ml（%.0f km/L）始動 %d 回%s" % (
-            var["name"], r["time"] // 60, r["time"] % 60, avg, r["fuel"], r["dist"] / r["fuel"], r["starts"],
-            "" if r["finished"] and avg >= track["event"]["min_average_kmh"] else "  ← 規定の平均速度を満たしません"))
+        ratio = track["event"]["desk_to_drive"]          # 実走との差を補正
+        total, limit = r["time"] / ratio, strategy["time_limit_s"]
+        print("  %-24s 見込み %d:%02d / 制限 %d:%04.1f（余裕 %+.0f 秒）平均 %.1f km/h 燃料 %.1f ml（%.0f km/L）始動 %d 回%s" % (
+            var["name"], total // 60, total % 60, limit // 60, limit % 60, limit - total, r["dist"] / total * 3.6,
+            r["fuel"], r["dist"] / r["fuel"], r["starts"], "" if r["finished"] and total <= limit else "  ← 制限時間に間に合いません"))
 
 
 if __name__ == "__main__":
