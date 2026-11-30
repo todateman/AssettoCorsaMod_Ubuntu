@@ -621,7 +621,7 @@ Proton 側は GE-Proton に含まれる「wineopenvr」パッチ（VR_OVERRIDE �
 
 ### セットアップ済みの内容
 
-以下はこのリポジトリのセットアップ作業として準備済み：
+必要なファイルは次のとおり。xrizer と WiVRn ランタイムのバイナリは、WiVRn の配布物（GPL-3.0）の複製で、環境ごとのバージョンに合わせる必要があるため**リポジトリには含めていない**。クローンしたあと、下の「複製のコマンド」で用意する：
 
 | 項目 | 内容 |
 | --- | --- |
@@ -634,9 +634,10 @@ Proton 側は GE-Proton に含まれる「wineopenvr」パッチ（VR_OVERRIDE �
 
 **`wivrn_absolute_runtime.json` を `~/.config/openxr/1/` に置いてはいけない**: これが最大のハマりどころだった。`PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES=1` を指定すると、pressure-vessel は `~/.config/openxr/1/` ディレクトリ全体を **空の tmpfs で置き換えて隠し**、その内容を元にコンテナ内の別の場所（`overrides/etc/xdg/openxr/1/`）へ絶対パス版のマニフェストを自動生成する。このため `XR_RUNTIME_JSON` で指すファイルを `~/.config/openxr/1/` の中に置くと、コンテナ内でそのディレクトリごと消えてしまい `failed to open ...active_runtime.json` エラーになる（実際に `PRESSURE_VESSEL_VERBOSE=1` でこの動作をログから確認した）。`~/AssettoCorsaMod_Ubuntu/` など `~/.config/openxr/1/` 以外の場所に置くこと。
 
-WiVRnがアップデートされて `libopenxr_wivrn.so` / `xrizer` のAPIが変わった場合は、以下で再コピーする：
+複製のコマンド（クローン直後と、WiVRnがアップデートされて `libopenxr_wivrn.so` / `xrizer` のAPIが変わった場合に実行する）：
 
 ```bash
+mkdir -p "$HOME/AssettoCorsaMod_Ubuntu/wivrn_openxr_runtime" "$HOME/AssettoCorsaMod_Ubuntu/xrizer"
 cp -aL "/var/lib/flatpak/app/io.github.wivrn.wivrn/x86_64/stable/active/files/lib/wivrn/." \
   "$HOME/AssettoCorsaMod_Ubuntu/wivrn_openxr_runtime/"
 cp -aL "/var/lib/flatpak/app/io.github.wivrn.wivrn/x86_64/stable/active/files/xrizer/." \
