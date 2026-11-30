@@ -1,0 +1,6 @@
+cfg_backup/
+proton.log
+runs/
+__pycache__/
+.venv/
+assets/*.parts
