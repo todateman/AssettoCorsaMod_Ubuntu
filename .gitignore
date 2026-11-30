@@ -8,3 +8,13 @@ screens
 ucm_2016_EMC_MOD_settings
 
 Content Manager.exe
+hurosiki/build/
+hiroshima/build/
+hiroshima/data/cache/
+# 標高の元データ（国土地理院）。tools/fetch_terrain.py で取得する
+hiroshima/data/dem1a.json.gz
+# WiVRn の Flatpak から複製するバイナリ（GPL-3.0 の配布物。README「VR モード」のコマンドで用意する）
+wivrn_openxr_runtime/*.so
+wivrn_openxr_runtime/*.so.*
+xrizer/bin/linux64/vrclient.so
+__pycache__/

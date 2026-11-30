@@ -1,0 +1,508 @@
+{
+  "car_id": "emc_hurosiki",
+  "spec": {
+    "_comment": "HUROSIKI仕様書（2025年仕様）の値。単位は m / kg。tyre_width は 20x1.75 タイヤとして仮置き",
+    "length": 2.96,
+    "width": 0.64,
+    "height": 0.52,
+    "wheelbase": 1.6,
+    "front_track": 0.5,
+    "ground_clearance": 0.035,
+    "cowl_length": 2.65,
+    "cowl_height": 0.385,
+    "car_mass": 46.1,
+    "driver_mass": 55.0,
+    "gear_ratio": 11.2,
+    "kingpin_offset": 0.035,
+    "rim_width": 0.06,
+    "tyre_width": 0.045
+  },
+  "assumed": {
+    "_comment": "仕様書・ログから決められないため仮定した値。ac_air_density は AC 内の気温25℃想定の空気密度",
+    "crr": 0.002,
+    "front_weight_ratio": 0.55,
+    "cg_height": 0.2,
+    "rear_track_physics": 0.1,
+    "rotating_mass_factor": 1.03,
+    "limiter_rpm": 5500,
+    "tyre_grip": 1.0,
+    "ac_air_density": 1.184,
+    "engine_inertia": 0.0003,
+    "steer_lock_deg": 90,
+    "max_wheel_angle_deg": 10,
+    "brake_torque": 80,
+    "clutch_engage_rpm": [
+      900,
+      1400
+    ],
+    "low_speed_accel": [
+      [
+        10,
+        1.23
+      ],
+      [
+        14,
+        1.02
+      ]
+    ],
+    "high_speed_accel": [
+      [
+        38,
+        0.53
+      ],
+      [
+        42,
+        0.42
+      ]
+    ],
+    "_comment_accel": "low/high_speed_accel は [km/h, m/s2]。もてぎのログで点数が足りない速度域を、走行戦略書（suzuka_strategy_2027.md の加速力の表。同じ LOG0672 の fit-accel と外挿）の値で補う",
+    "engine_coast_torque": 0.02,
+    "fuel_ml": 180,
+    "clutch_max_torque": 4.0,
+    "_comment_engine": "engine_coast_torque は 4000rpm でのエンジンフリクション [Nm]（回転数に比例）。ニュートラル・停車時に回転がアイドルまで数秒で落ちる最小限の値。1速のまま惰行したときにこれが生む抵抗は、build_car.py がタイヤの転がり抵抗と空気抵抗から差し引くので、1速のまま惰行して狙いの走行抵抗になる"
+  },
+  "ac_tuning": {
+    "_comment": "AC内の走行テスト結果で合わせ込むための倍率（1.0 = 狙いの値そのまま）。AC に書き出す値にだけ掛かり、机上の計算（simulate / make_strategy）には掛からない",
+    "rolling_resistance_scale": 0.75,
+    "cda_scale": 1.0,
+    "torque_scale": 0.96,
+    "consumption_scale": 1.0
+  },
+  "identified": {
+    "_comment": "analyze_log.py が実走ログから求めた値（手で編集しない）",
+    "source_log": "LOG0672_燃料消費量燃費補正済.CSV",
+    "total_mass": 101.1,
+    "air_density": 1.1625,
+    "lap_length": 2387.0,
+    "total_distance_m": 16537.0,
+    "total_fuel_ml": 14.384,
+    "km_per_liter": 1149.7,
+    "tyre_radius": 0.2477,
+    "crr": 0.002,
+    "aero_k": 0.0004539,
+    "cda": 0.0789,
+    "torque_curve": [
+      [
+        2039,
+        2.014
+      ],
+      [
+        2279,
+        2.017
+      ],
+      [
+        2519,
+        2.053
+      ],
+      [
+        2759,
+        2.042
+      ],
+      [
+        2998,
+        1.962
+      ],
+      [
+        3238,
+        1.886
+      ],
+      [
+        3478,
+        1.797
+      ],
+      [
+        3718,
+        1.709
+      ],
+      [
+        3958,
+        1.64
+      ]
+    ],
+    "engine_start_delay_s": 0.8,
+    "consumption": 3.503e-05,
+    "fuel_ml_per_jkg": 0.01869,
+    "elevation_bin_m": 20.0,
+    "elevation": [
+      0.262,
+      0.342,
+      0.403,
+      0.426,
+      0.414,
+      0.405,
+      0.406,
+      0.422,
+      0.435,
+      0.459,
+      0.485,
+      0.507,
+      0.53,
+      0.558,
+      0.591,
+      0.658,
+      0.729,
+      0.773,
+      0.769,
+      0.736,
+      0.677,
+      0.598,
+      0.503,
+      0.411,
+      0.393,
+      0.449,
+      0.539,
+      0.658,
+      0.794,
+      0.926,
+      1.062,
+      1.164,
+      1.251,
+      1.334,
+      1.415,
+      1.501,
+      1.584,
+      1.664,
+      1.74,
+      1.816,
+      1.898,
+      1.977,
+      2.043,
+      2.1,
+      2.161,
+      2.218,
+      2.286,
+      2.371,
+      2.478,
+      2.595,
+      2.718,
+      2.832,
+      2.934,
+      3.025,
+      3.101,
+      3.149,
+      3.176,
+      3.197,
+      3.215,
+      3.244,
+      3.263,
+      3.249,
+      3.211,
+      3.169,
+      3.119,
+      3.073,
+      3.027,
+      2.963,
+      2.912,
+      2.882,
+      2.86,
+      2.851,
+      2.846,
+      2.832,
+      2.846,
+      2.863,
+      2.871,
+      2.871,
+      2.858,
+      2.838,
+      2.806,
+      2.762,
+      2.706,
+      2.65,
+      2.589,
+      2.514,
+      2.427,
+      2.341,
+      2.235,
+      2.136,
+      2.037,
+      1.93,
+      1.825,
+      1.707,
+      1.586,
+      1.463,
+      1.337,
+      1.199,
+      1.076,
+      0.966,
+      0.86,
+      0.739,
+      0.629,
+      0.519,
+      0.418,
+      0.318,
+      0.223,
+      0.153,
+      0.122,
+      0.106,
+      0.1,
+      0.088,
+      0.075,
+      0.06,
+      0.028,
+      0.0,
+      0.009,
+      0.057,
+      0.124,
+      0.194
+    ],
+    "bursts": [
+      {
+        "lap": 1,
+        "t_start": 0.3,
+        "duration": 12.1,
+        "v0_kmh": 0.0,
+        "v1_kmh": 33.6,
+        "fuel_ml": 1.151
+      },
+      {
+        "lap": 1,
+        "t_start": 37.2,
+        "duration": 4.1,
+        "v0_kmh": 25.8,
+        "v1_kmh": 33.7,
+        "fuel_ml": 0.432
+      },
+      {
+        "lap": 1,
+        "t_start": 91.5,
+        "duration": 6.8,
+        "v0_kmh": 18.2,
+        "v1_kmh": 33.3,
+        "fuel_ml": 0.575
+      },
+      {
+        "lap": 1,
+        "t_start": 161.5,
+        "duration": 5.4,
+        "v0_kmh": 21.8,
+        "v1_kmh": 33.4,
+        "fuel_ml": 0.575
+      },
+      {
+        "lap": 2,
+        "t_start": 372.2,
+        "duration": 7.2,
+        "v0_kmh": 15.7,
+        "v1_kmh": 33.0,
+        "fuel_ml": 0.575
+      },
+      {
+        "lap": 2,
+        "t_start": 435.9,
+        "duration": 7.8,
+        "v0_kmh": 15.8,
+        "v1_kmh": 33.6,
+        "fuel_ml": 0.863
+      },
+      {
+        "lap": 2,
+        "t_start": 505.4,
+        "duration": 5.2,
+        "v0_kmh": 22.4,
+        "v1_kmh": 33.4,
+        "fuel_ml": 0.432
+      },
+      {
+        "lap": 3,
+        "t_start": 716.8,
+        "duration": 8.2,
+        "v0_kmh": 15.7,
+        "v1_kmh": 34.4,
+        "fuel_ml": 0.719
+      },
+      {
+        "lap": 3,
+        "t_start": 779.2,
+        "duration": 7.6,
+        "v0_kmh": 17.5,
+        "v1_kmh": 34.3,
+        "fuel_ml": 0.719
+      },
+      {
+        "lap": 3,
+        "t_start": 843.8,
+        "duration": 5.5,
+        "v0_kmh": 23.7,
+        "v1_kmh": 34.6,
+        "fuel_ml": 0.575
+      },
+      {
+        "lap": 4,
+        "t_start": 1050.7,
+        "duration": 8.3,
+        "v0_kmh": 15.4,
+        "v1_kmh": 34.9,
+        "fuel_ml": 0.863
+      },
+      {
+        "lap": 4,
+        "t_start": 1107.6,
+        "duration": 7.0,
+        "v0_kmh": 19.9,
+        "v1_kmh": 35.2,
+        "fuel_ml": 0.719
+      },
+      {
+        "lap": 4,
+        "t_start": 1171.6,
+        "duration": 5.3,
+        "v0_kmh": 24.6,
+        "v1_kmh": 35.0,
+        "fuel_ml": 0.432
+      },
+      {
+        "lap": 5,
+        "t_start": 1377.0,
+        "duration": 8.5,
+        "v0_kmh": 15.9,
+        "v1_kmh": 36.2,
+        "fuel_ml": 0.863
+      },
+      {
+        "lap": 5,
+        "t_start": 1429.2,
+        "duration": 6.6,
+        "v0_kmh": 22.4,
+        "v1_kmh": 36.3,
+        "fuel_ml": 0.719
+      },
+      {
+        "lap": 5,
+        "t_start": 1493.7,
+        "duration": 5.4,
+        "v0_kmh": 25.2,
+        "v1_kmh": 36.7,
+        "fuel_ml": 0.575
+      },
+      {
+        "lap": 6,
+        "t_start": 1684.7,
+        "duration": 7.4,
+        "v0_kmh": 17.4,
+        "v1_kmh": 35.3,
+        "fuel_ml": 0.719
+      },
+      {
+        "lap": 6,
+        "t_start": 1744.3,
+        "duration": 7.1,
+        "v0_kmh": 19.4,
+        "v1_kmh": 35.6,
+        "fuel_ml": 0.719
+      },
+      {
+        "lap": 6,
+        "t_start": 1803.5,
+        "duration": 4.8,
+        "v0_kmh": 25.5,
+        "v1_kmh": 35.1,
+        "fuel_ml": 0.575
+      },
+      {
+        "lap": 7,
+        "t_start": 2006.3,
+        "duration": 7.8,
+        "v0_kmh": 15.9,
+        "v1_kmh": 35.3,
+        "fuel_ml": 0.719
+      },
+      {
+        "lap": 7,
+        "t_start": 2071.5,
+        "duration": 7.6,
+        "v0_kmh": 17.8,
+        "v1_kmh": 35.6,
+        "fuel_ml": 0.719
+      }
+    ],
+    "replay_resistance_scale": 0.98
+  },
+  "resistance_profiles": {
+    "_comment": "走行抵抗の切り替え。crr は転がり抵抗係数、aero_k は 0.5*rho*CdA/m [1/m]。identified は実走ログ同定値（identified セクション）を使う",
+    "suzuka2024_dry": {
+      "crr": 0.00107,
+      "aero_k": 0.000395,
+      "source": "2024年鈴鹿本番 LOG0277（走行戦略書の採用値）"
+    },
+    "motegi2026_rain": {
+      "crr": 0.00281,
+      "aero_k": 0.000309,
+      "source": "2026年全国大会 練習走行（雨。走行戦略書の雨の採用値）"
+    }
+  },
+  "variants": [
+    {
+      "suffix": "",
+      "name": "HUROSIKI (Motegi 2026)",
+      "resistance": "identified",
+      "note": "もてぎ2026決勝の実走ログから同定した走行抵抗"
+    },
+    {
+      "suffix": "_suzuka",
+      "name": "HUROSIKI (Suzuka dry)",
+      "resistance": "suzuka2024_dry",
+      "note": "走行戦略書の基準（2024年鈴鹿本番の走行抵抗）"
+    },
+    {
+      "suffix": "_rain",
+      "name": "HUROSIKI (Rain)",
+      "resistance": "motegi2026_rain",
+      "note": "走行戦略書の雨の走行抵抗",
+      "speed_cap_kmh": 55
+    }
+  ],
+  "strategy": {
+    "_comment": "走行支援の合図（EMC Logger）。値は走行戦略書 suzuka_strategy_2027.md に合わせる。位置は AC のコース（AIライン距離）で探す",
+    "on_kmh": 21,
+    "off_kmh": 29,
+    "restart_kmh": 5,
+    "cut_lag_s": 0.5,
+    "tracks": [
+      {
+        "track": "rt_suzuka",
+        "layout": "suzukaeast",
+        "laps": 8,
+        "start_m": 110,
+        "crests": [
+          {
+            "name": "S",
+            "search_m": [
+              1450,
+              1600
+            ],
+            "zone_before_m": 233,
+            "target_kmh": 14,
+            "coast_after": "dip"
+          },
+          {
+            "name": "DUNLOP",
+            "search_m": [
+              1800,
+              2000
+            ],
+            "zone_before_m": 136,
+            "target_kmh": 10,
+            "coast_after": "bottom"
+          }
+        ]
+      },
+      {
+        "_comment": "スーパーマイレッジカーチャレンジ広島（hiroshima/ のコース）。平坦なので頂上の設定は無し。on/off は、制限時間に 1 分あまりの余裕が残る組（公式チャートのゴール前の余裕 120 秒に近い安全側）。位置0はゴール、start_m はスタートライン。turns は折り返し（中では加速しない）。approach_m 手前からは、出口で on_kmh+margin_kmh を保てる速度まで先に加速し、slow_m 手前からは off_kmh で止める（進入は実走で問題のなかった 28km/h 以下）",
+        "track": "emc_hiroshima",
+        "layout": "",
+        "laps": 8,
+        "start_m": 241,
+        "goal_m": 0,
+        "on_kmh": 21,
+        "off_kmh": 30,
+        "time_limit": {"_comment": "大会のラップチャート（周長 2337m × 8 周 − 183m = 18.513km、平均 25km/h）の制限時間 44:25.87。official_gap_m はスタートとゴールの差", "official_s": 2665.872, "official_gap_m": 183, "average_kmh": 25},
+        "accel_lag_s": 0.5,
+        "crests": [],
+        "turns": [
+          {"name": "NE", "start_m": 440, "end_m": 532, "approach_m": 120, "slow_m": 200, "off_kmh": 28, "margin_kmh": 1},
+          {"name": "SW", "start_m": 1588, "end_m": 1674, "approach_m": 120, "slow_m": 200, "off_kmh": 28, "margin_kmh": 1}
+        ]
+      }
+    ]
+  }
+}
