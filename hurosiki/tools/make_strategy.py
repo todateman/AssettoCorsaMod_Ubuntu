@@ -105,6 +105,17 @@ def make(params, cfg, var):
         "cut_lag_s": st["cut_lag_s"],
         "crests": crests,
     }
+    if cfg.get("turns"):
+        # 折り返し: 出口で on_kmh を保てる速度を、出口から逆向きに積分した表にする（頂上の止め時と同じ計算）
+        strategy["turns"] = [{
+            "name": t["name"], "start_m": t["start_m"], "end_m": t["end_m"], "approach_m": t["start_m"] - t["approach_m"],
+            "slow_m": t["start_m"] - t["slow_m"], "off_kmh": t["off_kmh"],
+            # 止める速度のすぐ下では加速させない（一瞬だけの始動を防ぐ）
+            "table": [[m, min(k, t["off_kmh"] - 2.0)] for m, k in crest_cut_table(
+                track, car, t["end_m"], t["start_m"] - t["approach_m"], strategy["on_kmh"] + t["margin_kmh"])],
+        } for t in cfg["turns"]]
+    if "accel_lag_s" in cfg:
+        strategy["accel_lag_s"] = cfg["accel_lag_s"]  # 合図から踏むまでの遅れ（机上走行用）
     if "goal_m" in cfg:
         strategy["goal_m"] = cfg["goal_m"]  # ゴールがスタートと別の位置にあるコース
     if var.get("speed_cap_kmh"):
@@ -120,6 +131,7 @@ def drive(strategy, track, car):
     v = t = fuel = 0.0
     gas = False
     stop_at = None   # 「停止!」が出てから実際に止めるまでの遅れ
+    go_at = None     # 「加速!」が出てから実際に踏むまでの遅れ（既定は 0）
     starts = 0
     laps = 0
     lap_start_t = 0.0
@@ -133,8 +145,11 @@ def drive(strategy, track, car):
         code, _ = engine.update(x, v * 3.6, gas)
         brake = code == emc_cues.BRAKE
         if code == emc_cues.ACCEL and not gas:
-            gas, stop_at = True, None
-            starts += 1
+            if go_at is None:
+                go_at = t + strategy.get("accel_lag_s", 0.0)
+            if t >= go_at:
+                gas, stop_at, go_at = True, None, None
+                starts += 1
         elif code in (emc_cues.STOP, emc_cues.BRAKE) and gas:
             if stop_at is None:
                 stop_at = t + lag

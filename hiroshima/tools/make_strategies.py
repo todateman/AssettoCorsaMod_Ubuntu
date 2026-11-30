@@ -23,8 +23,8 @@ def main():
         with open(os.path.join(sys.argv[1], "%s_%s_%s.json" % (cfg["track"], cfg["layout"], var["car_id"])), "w", encoding="utf-8") as f:
             json.dump(strategy, f, ensure_ascii=False, indent=1)
         r = make_strategy.drive(strategy, tr, car)
-        avg = r["dist"] / r["time"] * 3.6
-        print("  %-24s 机上走行 %d:%02d 平均 %.1f km/h 燃料 %.1f ml（%.0f km/L）始動 %d 回%s" % (
+        avg = r["dist"] / r["time"] * 3.6 * track["event"]["desk_to_drive"]   # 実走との差を補正
+        print("  %-24s 机上走行 %d:%02d 平均 %.1f km/h（補正後） 燃料 %.1f ml（%.0f km/L）始動 %d 回%s" % (
             var["name"], r["time"] // 60, r["time"] % 60, avg, r["fuel"], r["dist"] / r["fuel"], r["starts"],
             "" if r["finished"] and avg >= track["event"]["min_average_kmh"] else "  ← 規定の平均速度を満たしません"))
 

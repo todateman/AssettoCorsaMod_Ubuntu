@@ -38,6 +38,7 @@ CUE_STYLE = {
     emc_cues.STOP_AT: ("STOP AT %.1f", (0.1, 0.1, 0.1)),
     emc_cues.COAST_CREST: ("COAST TO CREST", (0.0, 0.15, 0.4)),
     emc_cues.COAST: ("COAST", (0.1, 0.1, 0.1)),
+    emc_cues.COAST_TURN: ("COAST - TURN", (0.0, 0.15, 0.4)),
 }
 NEUTRAL_STYLE = ("ACCEL! GEAR 1", (0.0, 0.55, 0.1))   # 加速の合図なのにニュートラル
 GEAR_NEUTRAL = 1            # acsys.CS.Gear: 0=R, 1=N, 2=1速

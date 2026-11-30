@@ -196,8 +196,11 @@ def build_variant(p, var):
             ("NON_LINEARITY", 0),
         ]),
         ("TURBO_0", [
-            ("LAG_DN", 0.99), ("LAG_UP", 0.99), ("MAX_BOOST", 0.0), ("WASTEGATE", 0.0),
-            ("DISPLAY_MAX_BOOST", 0.0), ("REFERENCE_RPM", 3000), ("GAMMA", 1.0), ("COCKPIT_ADJUSTABLE", 0),
+            # 自然吸気なのでブーストは実質 0。ただし MAX_BOOST を 0 にすると、音源（ターボ車の流用）に渡す
+            # ブースト比が 0÷0 になり、AC のログに毎フレームエラーが出る。最大値だけごく小さな正の値にし、
+            # 基準回転数を非常に高くして、比もトルクへの影響（T*(1+boost)）もほぼ 0 にする
+            ("LAG_DN", 0.99), ("LAG_UP", 0.99), ("MAX_BOOST", 0.001), ("WASTEGATE", 0.0),
+            ("DISPLAY_MAX_BOOST", 1.0), ("REFERENCE_RPM", 10000000), ("GAMMA", 1.0), ("COCKPIT_ADJUSTABLE", 0),
         ]),
         ("DAMAGE", [
             ("TURBO_BOOST_THRESHOLD", 1.5), ("TURBO_DAMAGE_K", 5),

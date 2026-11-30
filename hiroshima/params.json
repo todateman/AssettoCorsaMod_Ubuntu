@@ -50,5 +50,6 @@
     "_comment": "AI ライン（周回距離の基準）。公式案内の『後続は外側から追い抜く』『平坦な内側を走行』に合わせ、直線は右側の車線の中央、折り返しは内側の平坦車線の中央",
     "straight_offset": 1.75, "blend_m": 14
   },
-  "event": {"laps": 8, "published_distance_m": 18513, "min_average_kmh": 25}
+  "event": {"laps": 8, "published_distance_m": 18513, "min_average_kmh": 25,
+    "_comment": "desk_to_drive は、AC の実走の平均速度 ÷ 机上走行の平均速度（2026-11-30 の 3 周で 0.97。差の一部は折り返しの抵抗、残りの原因は未特定）", "desk_to_drive": 0.97}
 }

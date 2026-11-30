@@ -6,6 +6,8 @@
   - 頂上の手前の登り（頂上ゾーン）で加速中は、位置ごとの「止める速度」に達したら停止。
     止めたあとは頂上まで惰行し、restart_kmh を割るまで加速の合図を出さない
   - 下り（惰行ゾーン）では加速しない。restart_kmh を割ったときだけ加速
+  - 折り返し（turns。設定のあるコースだけ）の中では加速しない。restart_kmh を割ったときだけ加速。
+    手前の区間で、折り返しを出るまで on_kmh を保てる速度（表）を下回っていたら、先に加速しておく
   - それ以外で加速中は off_kmh で停止
 
 AC 内蔵の Python 3.3 と机上の計算（tools/make_strategy.py）の両方から使うので、
@@ -19,6 +21,7 @@ CUT_AT = "CUT_AT"            # 頂上ゾーンで加速中: この速度で停�
 STOP_AT = "STOP_AT"          # 加速中: この速度で停止
 COAST_CREST = "COAST_CREST"  # 頂上まで惰行
 COAST = "COAST"              # 惰行
+COAST_TURN = "COAST_TURN"    # 折り返しの中は惰行（加速しない）
 
 LAUNCH_MARGIN_KMH = 3.0      # 下りでの発進: restart_kmh + この値まで加速したら止める
 
@@ -54,6 +57,7 @@ class CueEngine(object):
         self.cut_lag_s = strategy["cut_lag_s"]
         self.speed_cap = strategy.get("speed_cap_kmh")
         self.crests = strategy["crests"]
+        self.turns = strategy.get("turns", [])
         self.cut_latched = None      # 止め時の合図を出した頂上の名前
         self.crest_speeds = {}       # 頂上を越えたときの速度 {名前: km/h}
         self.prev_pos = None
@@ -69,6 +73,27 @@ class CueEngine(object):
             if in_range(crest["crest_m"], crest["coast_end_m"], pos):
                 return True
         return False
+
+    def _turn(self, pos):
+        """折り返し（加速しない区間）の中なら、その設定。"""
+        for turn in self.turns:
+            if in_range(turn["start_m"], turn["end_m"], pos):
+                return turn
+        return None
+
+    def _needs_speed_for_turn(self, pos, kmh):
+        """折り返しの手前で、出口まで惰行するのに速度が足りないか。"""
+        for turn in self.turns:
+            if in_range(turn["approach_m"], turn["start_m"], pos):
+                return kmh <= table_value(turn["table"], pos)
+        return False
+
+    def _off_kmh(self, pos):
+        """加速を止める速度。折り返しの手前では、進入が速くなりすぎないように下げる。"""
+        for turn in self.turns:
+            if in_range(turn["slow_m"], turn["start_m"], pos):
+                return min(self.off_kmh, turn["off_kmh"])
+        return self.off_kmh
 
     def update(self, pos, kmh, gas_on):
         """現在位置 [m]・速度 [km/h]・アクセル状態から合図を返す: (種別, 数値 or None)。"""
@@ -88,9 +113,10 @@ class CueEngine(object):
         if self.speed_cap and coasting and kmh > self.speed_cap:
             return (BRAKE, self.speed_cap)
 
+        in_turn = self._turn(pos) is not None
         if gas_on:
-            if coasting:
-                # 下りでは加速しない。止まりそうなとき（発進を含む）だけ少し回す
+            if coasting or in_turn:
+                # 下りと折り返しでは加速しない。止まりそうなとき（発進を含む）だけ少し回す
                 limit = self.restart_kmh + LAUNCH_MARGIN_KMH
                 return (STOP, None) if kmh >= limit else (STOP_AT, limit)
             if zone is not None:
@@ -101,7 +127,8 @@ class CueEngine(object):
                     self.cut_latched = zone["name"]
                     return (STOP, None)
                 return (CUT_AT, cut)
-            return (STOP, None) if kmh >= self.off_kmh else (STOP_AT, self.off_kmh)
+            off = self._off_kmh(pos)
+            return (STOP, None) if kmh >= off else (STOP_AT, off)
 
         if kmh < self.restart_kmh:
             return (ACCEL, None)
@@ -109,6 +136,8 @@ class CueEngine(object):
             return (COAST_CREST, None)
         if coasting:
             return (COAST, None)
-        if kmh <= self.on_kmh:
+        if in_turn:
+            return (COAST_TURN, None)
+        if kmh <= self.on_kmh or self._needs_speed_for_turn(pos, kmh):
             return (ACCEL, None)
         return (COAST, None)

@@ -487,15 +487,20 @@
         ]
       },
       {
-        "_comment": "スーパーマイレッジカーチャレンジ広島（hiroshima/ のコース）。平坦なので頂上の設定は無し。on/off は平均25km/h以上を満たす組を机上走行で選んだ。位置0はゴール、start_m はスタートライン",
+        "_comment": "スーパーマイレッジカーチャレンジ広島（hiroshima/ のコース）。平坦なので頂上の設定は無し。on/off は、机上走行の平均に実走との差（×0.97）を掛けても25km/h以上になる組を選んだ。位置0はゴール、start_m はスタートライン。turns は折り返し（中では加速しない）。approach_m 手前からは、出口で on_kmh+margin_kmh を保てる速度まで先に加速し、slow_m 手前からは off_kmh で止める（進入は実走で問題のなかった 28km/h 以下）",
         "track": "emc_hiroshima",
         "layout": "",
         "laps": 8,
         "start_m": 241,
         "goal_m": 0,
-        "on_kmh": 21,
-        "off_kmh": 30,
-        "crests": []
+        "on_kmh": 22,
+        "off_kmh": 31,
+        "accel_lag_s": 0.5,
+        "crests": [],
+        "turns": [
+          {"name": "NE", "start_m": 440, "end_m": 532, "approach_m": 120, "slow_m": 200, "off_kmh": 28, "margin_kmh": 1},
+          {"name": "SW", "start_m": 1588, "end_m": 1674, "approach_m": 120, "slow_m": 200, "off_kmh": 28, "margin_kmh": 1}
+        ]
       }
     ]
   }
