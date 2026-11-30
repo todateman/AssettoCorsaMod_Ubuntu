@@ -31,6 +31,10 @@ fi
 if [ "${1:-}" = "--build" ] || [ ! -f "$HERE/build/$TRACK/$TRACK.kn5" ]; then
     # 標高データはリポジトリに含めていないので、無ければ国土地理院から取得する
     [ -f "$HERE/data/dem1a.json.gz" ] || python3 "$HERE/tools/fetch_terrain.py"
+    # 景観用の航空写真・遠景の標高も同様（data/cache/ に保存）
+    for f in ortho.png far.png far_dem.json; do
+        [ -f "$HERE/data/cache/$f" ] || { python3 "$HERE/tools/fetch_scenery.py"; break; }
+    done
     python3 "$HERE/tools/build_track.py"
     python3 "$HERE/tools/check_track.py"
 fi

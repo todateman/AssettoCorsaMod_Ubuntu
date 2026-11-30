@@ -33,7 +33,8 @@ def ac(e, h, n):
 class Builder:
     """同じ名前の接頭辞のメッシュを、頂点数の上限で分割しながら貯める。"""
 
-    def __init__(self):
+    def __init__(self, materials=None):
+        self.materials = materials or MATERIALS
         self.meshes = []
         self.open = {}
         self.count = {}
@@ -43,7 +44,7 @@ class Builder:
         if m is None or len(m.vertices) + need > MAX_VERTS:
             k = self.count.get(prefix, 0)
             self.count[prefix] = k + 1
-            m = self.open[prefix] = Mesh("%s_%02d" % (prefix, k), MATERIALS.index(material))
+            m = self.open[prefix] = Mesh("%s_%02d" % (prefix, k), self.materials.index(material))
             self.meshes.append(m)
         return m
 
@@ -84,7 +85,7 @@ class Builder:
         block = MAX_VERTS // k - 1
         for start in range(0, len(rows) - 1, block):
             part = rows[start:start + block + 1]
-            m = Mesh("%s_%02d" % (prefix, self.count.get(prefix, 0)), MATERIALS.index(material))
+            m = Mesh("%s_%02d" % (prefix, self.count.get(prefix, 0)), self.materials.index(material))
             self.count[prefix] = self.count.get(prefix, 0) + 1
             self.meshes.append(m)
             ids = [[m.add_vertex(grid[i][j], nrm[i][j], (grid[i][j][0] / uv_scale, grid[i][j][2] / uv_scale))
@@ -126,8 +127,9 @@ def road(b, c):
         out = c.wo[i] + (a["outer_shoulder"] if c.rl[i] - c.wo[i] < 0.5 else 0.0)
         main.append([ac(*p) for p in points(c, i, ts + [out])])
         if c.rl[i] - c.wo[i] >= 0.5:
-            pit.append((i, [ac(*p) for p in points(c, i, [c.rr[i] + (c.rl[i] - c.rr[i]) * f for f in (0, 0.5, 1)] + [c.rl[i] + a["outer_shoulder"]])]))
-            island.append((i, [ac(*p) for p in points(c, i, [c.wo[i], c.rr[i]])]))
+            pit.append((i, [ac(*p) for p in points(c, i, [c.rp[i] + (c.rl[i] - c.rp[i]) * f for f in (0, 0.25, 0.5, 0.75, 1)] + [c.rl[i] + a["outer_shoulder"]])]))
+            if c.rp[i] - c.wo[i] > 0.05:
+                island.append((i, [ac(*p) for p in points(c, i, [c.wo[i], c.rp[i]])]))
     b.sheet("1ROAD", "asphalt", main, 4.0)
     for prefix, mat, rows in (("1PIT", "pit", pit), ("1GRASS_ISLAND", "grass", island)):
         run = []
@@ -171,7 +173,12 @@ def markings(b, c):
     stripe(lambda i: c.wo[i] if c.rl[i] - c.wo[i] < 0.5 else None, 0.2, lambda i: True)
     stripe(lambda i: -c.wi[i] if c.wi[i] > 0.6 else None, 0.2, lambda i: True)
     lane = north["right"] - north["lane"]
-    stripe(lambda i: lane if c.curvy[i] < 0.3 else None, 0.15, lambda i: i % 20 < 8)   # 車線境界の破線
+    south = c.p["straight"]["south"]
+
+    def dash(i):   # 車線境界の破線（8m 引いて 12m 空ける。位相は航空写真の実測）
+        st = north if c.is_north(i) else south
+        return (c.sd[i][0] - st["dash_start"]) % 20 < 8
+    stripe(lambda i: lane if c.curvy[i] < 0.3 else None, 0.15, dash)
     stripe(lambda i: c.rl[i] if c.rl[i] - c.wo[i] >= 0.5 else None, 0.2, lambda i: True)
     stripe(lambda i: c.rr[i] if c.rr[i] - c.wo[i] >= 0.5 else None, 0.2, lambda i: True)
     # スタートライン（赤）・ゴールライン（青）
@@ -184,16 +191,24 @@ def markings(b, c):
             b.quad(m, q[0], q[1], q[3], q[2], up=True)
 
 
-def walls(b, c):
-    """外側のガードレール。当たり判定あり（両面）。"""
+def rail_t(c, i, side):
+    """ガードレールの横位置（side: 1=外側、-1=内側）。直線の内側は中央分離帯の中央になる。"""
     a = c.p["assumed"]
-    for i in range(c.n):
+    if side > 0:
+        return c.rl[i] + a["outer_shoulder"] + a["wall_offset"]
+    return -c.wi[i] - a["inner_rail_offset"]
+
+
+def walls(b, c):
+    """ガードレールの当たり判定（両面・見えない）。外側と、中央分離帯・折り返しの内側。見た目は景観の kn5 で描く。"""
+    a = c.p["assumed"]
+    for i, side in [(i, s) for s in (1, -1) for i in range(c.n)]:
         j = (i + 1) % c.n
         q = []
         for k in (i, j):
-            t = c.rl[k] + a["outer_shoulder"] + a["wall_offset"]
+            t = rail_t(c, k, side)
             e, n = c.at(k, t)
-            h = c.height(k, c.rl[k])
+            h = c.height(k, c.rl[k] if side > 0 else -c.wi[k])
             q.append((ac(e, h - 0.3, n), ac(e, h + a["wall_height"], n)))
         m = b.mesh("1WALL", "concrete", 12)
         uv = ((0, 1), (1, 1), (1, 0), (0, 0))
@@ -202,7 +217,10 @@ def walls(b, c):
 
 
 def terrain(b, c, grid_m=4.0):
-    """周囲の地形。道路の近くは路面の少し下に下げて、路面と重ならないようにする。"""
+    """周囲の地形。道路の近くは路面の少し下に下げて、路面と重ならないようにする。
+
+    戻り値は (原点の東, 原点の北, 間隔, 高さの格子)。景観の地表も同じ格子で描く。
+    """
     es, ns = [q[0] for q in c.m], [q[1] for q in c.m]
     e0, n0 = min(es) - 50, min(ns) - 50
     w, h = int((max(es) + 50 - e0) / grid_m) + 1, int((max(ns) + 50 - n0) / grid_m) + 1
@@ -252,34 +270,16 @@ def terrain(b, c, grid_m=4.0):
                     pts[key] = m.add_vertex(ac(e, here, n), nrm, (e / 12, -n / 12))
                 q.append(pts[key])
             m.add_quad(q[0], q[1], q[2], q[3])
+    return e0, n0, grid_m, z
 
 
 def structures(b, c):
-    """トンネル・屋根・料金所（簡易形状）。"""
-    tn, st, pos = c.p["tunnel"], c.p["straight"], c.p["positions"]
-    axis = (c.ux, c.uy)
-    h0 = 0.45
+    """トンネルの外壁の当たり判定（見えない）。見た目は景観の kn5 で描く。"""
+    tn, st = c.p["tunnel"], c.p["straight"]
     s0, s1 = tn["s_from"], tn["s_to"]
-    lo, hi = st["north"]["left"] - 2.6, st["south"]["left"] + 2.6
-    mid = c.from_sd((s0 + s1) / 2, (lo + hi) / 2)
-    top = h0 + tn["height"]
-    b.box("tunnel_roof", "concrete", mid, axis, s1 - s0, hi - lo + 1.0, top, top + 0.8)
-    for d in (lo, hi):
-        b.box("1WALL_TUNNEL", "concrete", c.from_sd((s0 + s1) / 2, d), axis, s1 - s0, 0.6, h0 - 0.5, top)
-    n = st["north"]
-    d = (n["left"] + n["right"]) / 2
-    ss = (tn["shed_s_from"], tn["shed_s_to"])
-    b.box("shed_roof", "roof", c.from_sd(sum(ss) / 2, d), axis, ss[1] - ss[0], 9.4, top, top + 0.25)
-    for s in range(int(ss[0]) + 6, int(ss[1]) + 1, 12):
-        for dd in (n["left"] - 1.8, n["right"] + 0.9):
-            b.box("shed_post", "concrete", c.from_sd(s, dd), axis, 0.3, 0.3, h0 - 0.3, top)
-    # 料金所（ランプをまたぐ屋根）
-    i = c.station(pos["toll_s"])
-    d = st["north"]["right"] - (c.rr[i] + c.rl[i]) / 2
-    b.box("toll_roof", "roof", c.from_sd(pos["toll_s"], d), axis, 10, 9, h0 + 5.0, h0 + 5.6)
-    for s in (-4, 4):
-        for e in (-3.6, 3.6):
-            b.box("toll_post", "concrete", c.from_sd(pos["toll_s"] + s, d + e), axis, 0.4, 0.4, h0 - 0.3, h0 + 5.0)
+    h0 = 0.45
+    for d in (st["north"]["left"] - 2.6, st["south"]["left"] + 2.6):
+        b.box("1WALL_TUNNEL", "concrete", c.from_sd((s0 + s1) / 2, d), (c.ux, c.uy), s1 - s0, 0.6, h0 - 0.5, h0 + tn["height"])
 
 
 # ---------------------------------------------------------------- 発進位置など
@@ -378,8 +378,27 @@ def noise(rgb, amount, size=256, seed=1):
     return img
 
 
+def asphalt(rgb=(104, 99, 95), seed=1, size=512):
+    """骨材の粒と、ゆるい色むらのある舗装（継ぎ目なく並ぶ）。"""
+    rnd = random.Random(seed)
+    n = 8
+    low = [[rnd.uniform(-7, 7) for _ in range(n)] for _ in range(n)]
+    img = Image.new("RGB", (size, size))
+    px = img.load()
+    for y in range(size):
+        for x in range(size):
+            fx, fy = x / size * n, y / size * n
+            i, j = int(fx), int(fy)
+            u, v = fx - i, fy - j
+            a = (low[j][i] * (1 - u) + low[j][(i + 1) % n] * u) * (1 - v) + (low[(j + 1) % n][i] * (1 - u) + low[(j + 1) % n][(i + 1) % n] * u) * v
+            g = rnd.random()
+            d = a + rnd.uniform(-11, 11) + (26 if g > 0.975 else -24 if g < 0.03 else 0)
+            px[x, y] = tuple(int(min(max(c + d, 0), 255)) for c in rgb)
+    return img
+
+
 def textures():
-    return {"asphalt.png": png(noise((92, 92, 94), 16)), "pit.png": png(noise((104, 102, 98), 14, seed=2)),
+    return {"asphalt.png": png(asphalt()), "pit.png": png(asphalt((112, 108, 103), 2)),
             "grass.png": png(noise((74, 96, 52), 24, seed=3)), "concrete.png": png(noise((168, 166, 160), 12, seed=4)),
             "line.png": png(noise((232, 232, 228), 8, 64, 5)), "roof.png": png(noise((196, 190, 176), 10, 64, 6)),
             "paint_red.png": png(noise((200, 40, 40), 8, 32, 7)), "paint_blue.png": png(noise((40, 70, 200), 8, 32, 8))}
@@ -421,7 +440,8 @@ def config(c, out, tid):
     put(out + "/data/groove.ini", "[HEADER]\nGROOVES_NUMBER=0\n")
     put(out + "/data/audio_sources.ini", "")
     put(out + "/data/crew.ini", "[HEADER]\nSIDE=-1\n")
-    put(out + "/models.ini", "[MODEL_0]\nFILE=%s.kn5\nPOSITION=0,0,0\nROTATION=0,0,0\n" % tid)
+    put(out + "/models.ini", "".join("[MODEL_%d]\nFILE=%s.kn5\nPOSITION=0,0,0\nROTATION=0,0,0\n\n" % (k, f)
+                                     for k, f in enumerate((tid, tid + "_scenery"))))
     xs, zs = [q[0] for q in c.line], [-q[2] for q in c.line]
     margin, scale = 20, 1.0
     w, h = int((max(xs) - min(xs)) + 2 * margin), int((max(zs) - min(zs)) + 2 * margin)
@@ -449,16 +469,20 @@ def main():
     os.makedirs(out)
     b = Builder()
     road(b, c)
-    terrain(b, c)
+    ground = terrain(b, c)
     walls(b, c)
     markings(b, c)
     structures(b, c)
+    for m in b.meshes:
+        if m.name.startswith(("1WALL", "1GRASS_0")):
+            m.renderable = False   # 当たり判定だけ。見た目は景観の kn5
     root = Node("root")
     for m in b.meshes:
         root.add(m)
     for n in markers(c):
         root.add(n)
     write_kn5(os.path.join(out, tid + ".kn5"), root, materials(), textures())
+    build_scenery.build(c, ground, os.path.join(out, tid + "_scenery.kn5"))
     ai_lines(c, os.path.join(out, "ai"))
     config(c, out, tid)
     print("コースを生成しました: %s" % out)
@@ -467,4 +491,5 @@ def main():
 
 
 if __name__ == "__main__":
+    import build_scenery  # noqa: E402  （循環 import を避けるため、実行時にだけ読み込む）
     main()

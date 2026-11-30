@@ -10,4 +10,5 @@ ucm_2016_EMC_MOD_settings
 Content Manager.exe
 hurosiki/build/
 hiroshima/build/
+hiroshima/data/cache/
 __pycache__/

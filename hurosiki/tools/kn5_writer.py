@@ -13,15 +13,16 @@ def _string(s):
 
 
 class Material:
-    def __init__(self, name, shader="ksPerPixel", props=None, textures=None):
+    def __init__(self, name, shader="ksPerPixel", props=None, textures=None, alpha_test=False):
         self.name = name
         self.shader = shader
         self.props = props or {}        # {プロパティ名: float}
         self.textures = textures or {}  # {サンプラ名: テクスチャ名}
+        self.alpha_test = alpha_test    # True: 透明な画素を抜く（木や標識。シェーダーは ksPerPixelAT）
 
     def pack(self):
         out = _string(self.name) + _string(self.shader)
-        out += struct.pack("<BBi", 0, 0, 0)  # アルファブレンド無し, アルファテスト無し, 深度モード通常
+        out += struct.pack("<BBi", 0, int(self.alpha_test), 0)  # アルファブレンド無し, アルファテスト, 深度モード通常
         out += struct.pack("<i", len(self.props))
         for key, val in self.props.items():
             out += _string(key) + struct.pack("<f", float(val)) + b"\0" * 36
@@ -39,6 +40,7 @@ class Mesh:
         self.material_id = material_id
         self.vertices = []
         self.indices = []
+        self.renderable = True   # False: 当たり判定だけのメッシュ（描画しない）
 
     def add_vertex(self, pos, normal, uv):
         length = math.sqrt(sum(c * c for c in normal)) or 1.0
@@ -75,7 +77,7 @@ class Mesh:
         centre = [(min(p[a] for p in xs) + max(p[a] for p in xs)) / 2 for a in range(3)]
         radius = max(math.sqrt(sum((p[a] - centre[a]) ** 2 for a in range(3))) for p in xs)
         out += struct.pack("<4f", *centre, radius)
-        out += struct.pack("<B", 1)  # 描画対象
+        out += struct.pack("<B", int(self.renderable))  # 描画対象
         return out
 
 

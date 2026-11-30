@@ -194,27 +194,31 @@ class Course:
         """料金所ランプの右端・左端の横位置（ランプが無い断面は本線の左端と同じ）。"""
         r = self.p["ramp"]
         right = self.p["straight"]["north"]["right"]
-        self.rr, self.rl = [], []
+        self.rr, self.rl = [], []   # 車線としての右端・左端
+        self.rp = []                # 舗装の右端（ゼブラの区間は本線の左端まで舗装されている）
         for i in range(self.n):
             rl = self.wo[i]
             if self.is_north(i) and r["left"][0][0] <= self.sd[i][0] <= r["left"][-1][0]:
                 rl = max(rl, right - interp(r["left"], self.sd[i][0]))
             self.rl.append(rl)
-            self.rr.append(max(self.wo[i], rl - r["width"]))
+            rr = self.wo[i]
+            s = self.sd[i][0]
+            if rl > self.wo[i] and r["right"][0][0] <= s <= r["right"][-1][0]:
+                rr = min(max(rr, right - interp(r["right"], s)), rl)
+            self.rr.append(rr)
+            self.rp.append(self.wo[i] if any(a <= s <= b for a, b in r["gore"]) else rr)
 
     def _heights(self):
-        """断面ごとの標高。t の節点は [-wi, ..., 0, ..., wo] と、その外側のランプ左端。"""
+        """断面ごとの標高。t の節点は [-wi, ..., 0, ..., wo] と、その外側のランプの右端・左端。"""
         tn = self.p["tunnel"]
         cols = []
-        for j in range(-1, self.LATERALS + 1):
+        for j in range(-1, self.LATERALS):
             col = []
             for i in range(self.n):
                 if j < 0:
                     t = -self.wi[i]
-                elif j < self.LATERALS:
-                    t = self.wo[i] * j / (self.LATERALS - 1)
                 else:
-                    t = self.rl[i]
+                    t = self.wo[i] * j / (self.LATERALS - 1)
                 s = self.sd[i][0]
                 in_tunnel = tn["s_from"] - 25 <= s <= tn["s_to"] + 10 and self.curvy[i] < 0.02
                 col.append(None if in_tunnel else self.dem(*self.at(i, t)))
@@ -229,7 +233,16 @@ class Course:
         # 重み curvy で切り替えた継ぎ目をならす
         base_el = self.p["origin"]["base_elevation"]
         cols = [[v - base_el for v in smooth_closed(c, 3)] for c in cols]
-        self.h_in, self.h_main, self.h_ramp = cols[0], cols[1:-1], cols[-1]
+        self.h_in, self.h_main = cols[0], cols[1:]
+        # ランプは料金所で本線より約3m低い。本線のような外れ値の除去はせず、標高データをそのままなめらかにする
+        self.h_rr, self.h_rl = [], []
+        for edge, out in ((self.rr, self.h_rr), (self.rl, self.h_rl)):
+            raw = [(self.dem(*self.at(i, edge[i])) - base_el) if self.rl[i] - self.wo[i] > 0.05 else self.h_main[-1][i]
+                   for i in range(self.n)]
+            fine = smooth_closed(raw, 5)
+            # 本線の左端につながる所は本線の高さに合わせる
+            out += [fine[i] * min((edge[i] - self.wo[i]) / 2.0, 1.0) + self.h_main[-1][i] * (1 - min((edge[i] - self.wo[i]) / 2.0, 1.0))
+                    for i in range(self.n)]
 
     def height(self, i, t):
         """断面 i の横位置 t の路面高 [m]（base_elevation からの高さ）。"""
@@ -247,8 +260,12 @@ class Course:
         edge = self.h_main[-1][i]
         if self.rl[i] - wo < 0.05:
             return edge
-        f = min((t - wo) / (self.rl[i] - wo), 1.0)
-        return edge * (1 - f) + self.h_ramp[i] * f
+        rr, rl = self.rr[i], self.rl[i]
+        if rr - wo > 0.05 and t < rr:
+            f = (t - wo) / (rr - wo)
+            return edge * (1 - f) + self.h_rr[i] * f
+        f = min((t - rr) / max(rl - rr, 0.05), 1.0)
+        return (self.h_rr[i] if rr - wo > 0.05 else edge) * (1 - f) + self.h_rl[i] * f
 
     def _line(self):
         """AI ライン: 横位置と 3D 座標。"""

@@ -121,6 +121,69 @@ def main():
                 poke += g > min(h) - 0.02
     check(miss == 0, "車線のすべての点の下に路面がある（無い点 %d）" % miss)
     check(poke == 0, "地形が路面の上に出ていない（出ている点 %d、最小の隙間 %.3f m）" % (poke, gap))
+    # 当たり判定の壁・景観が車線に食い込んでいないか
+    cells = {}
+    for i in range(c.n):
+        cells.setdefault((int(c.m[i][0] // 10), int(c.m[i][1] // 10)), []).append(i)
+
+    def lane_position(e, n):
+        """(断面, 横位置, 車線の端からの距離)。正なら車線の内側。車線から遠ければ None。"""
+        best = None
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for i in cells.get((int(e // 10) + dx, int(n // 10) + dy), ()):
+                    x, y = e - c.m[i][0], n - c.m[i][1]
+                    if abs(x * c.tan[i][0] + y * c.tan[i][1]) <= 0.6:
+                        t = x * c.left[i][0] + y * c.left[i][1]
+                        # ランプがある区間は、本線とランプの車線を別々に見る
+                        for lo, hi in ((-c.wi[i], c.wo[i]), (c.rr[i], c.rl[i])):
+                            d = min(t + lo * -1, hi - t)
+                            if best is None or d > best[2]:
+                                best = (i, t, d)
+        return best
+
+    walls = 9.0
+    for name, (v, tris) in meshes.items():
+        if name.startswith("1WALL"):
+            for p in set((round(q[0], 2), round(q[2], 2)) for q in v):
+                r = lane_position(p[0], -p[1])
+                if r:
+                    walls = min(walls, -r[2])
+    check(walls > 0.4, "壁と車線の端の距離 最小 %.2f m" % walls)
+    scene, _ = read_meshes(os.path.join(out, c.p["track_id"] + "_scenery.kn5"))
+    bad = {}
+    for name, (v, tris) in scene.items():
+        if name.startswith(("terrain", "far", "hill", "road_text", "tree")):
+            continue
+        for t in tris:   # 三角形の辺の上も調べる（長い梁は頂点が車線の外にあるため）
+            p = [v[k] for k in t]
+            for a, b in ((0, 1), (1, 2), (2, 0)):
+                m = max(int(math.dist(p[a], p[b]) / 1.0), 1)
+                for k in range(m + 1):
+                    q = [p[a][x] + (p[b][x] - p[a][x]) * k / m for x in range(3)]
+                    r = lane_position(q[0], -q[2])
+                    if r and r[2] > 0.0 and 0.1 < q[1] - c.height(r[0], r[1]) < 3.5:
+                        bad[name] = bad.get(name, 0) + 1
+    check(not bad, "車線の上（高さ 3.5m 以下）に景観が無い %s" % (bad or ""))
+    near = {"tree_shrub": 9.0, "tree_0": 9.0}
+    for name, (v, tris) in scene.items():
+        for pref in near:
+            if name.startswith(pref):
+                for k in range(0, len(v), 4):
+                    r = lane_position((v[k][0] + v[k + 1][0]) / 2, -(v[k][2] + v[k + 1][2]) / 2)
+                    # 低木は葉の端まで、木は幹の位置で測る
+                    half = math.hypot(v[k + 1][0] - v[k][0], v[k + 1][2] - v[k][2]) / 2 if pref == "tree_shrub" else 0.0
+                    if r:
+                        near[pref] = min(near[pref], -r[2] - half)
+    check(near["tree_0"] > 3.0, "木の幹と車線の端の距離 最小 %.1f m（9 は 9m 以上）" % near["tree_0"])
+    check(near["tree_shrub"] > 0.5, "低木の葉と車線の端の距離 最小 %.1f m" % near["tree_shrub"])
+    poke = 0
+    ground = Ground(scene, ("terrain",))
+    for i in range(0, c.n, 2):
+        for f in (0.02, 0.5, 0.98):
+            e, n = c.at(i, c.wo[i] * f)
+            poke += any(g > c.height(i, c.wo[i] * f) - 0.02 for g in ground.heights(e, -n))
+    check(poke == 0, "描画用の地表が路面の上に出ていない（出ている点 %d）" % poke)
     # 発進位置
     for name in sorted(dummies):
         if name.startswith(("AC_START", "AC_PIT", "AC_HOTLAP")):
