@@ -10,4 +10,9 @@ if [ ! -L "$AC_DIR/AssettoCorsa.exe" ]; then
     ln -sf "Content Manager Safe.exe" "$AC_DIR/AssettoCorsa.exe"
 fi
 
+# --- CSP（Custom Shaders Patch）の起動エラー対策 ---
+# Wine 11 の新しい PDB 読み取りでは CSP が AC の関数を見つけられず、エラーのウィンドウが出るので、旧方式を使わせる。
+# CSP を使わずに起動したいときは、次の行を export WINEDLLOVERRIDES="dwrite=b" PROTONFIXES_DISABLE=1 に置き換える。
+export WINE_DBGHELP_OLD_PDB=1
+
 exec "$@"
