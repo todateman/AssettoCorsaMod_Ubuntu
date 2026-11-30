@@ -815,6 +815,30 @@ rm -rf ~/.steam/steam/steamapps/compatdata/244210/pfx
 # → Steamから再度起動して初期化させる
 ```
 
+### 起動時に「Custom Shaders Patch … Failed to patch Assetto Corsa」のウィンドウが出る
+
+Wine 11 系（GE-Proton11-1 など）の新しい PDB 読み取りでは、CSP が AC の関数を見つけられない。対策は 2 つとも必要（片方だけだと、ウィンドウの代わりに AC が落ちる）。
+
+1. 起動スクリプト（`ac_launch.sh` / `ac_launch_vr.sh`）で、`exec "$@"` や `"$@"` の前に次を設定する
+
+   ```bash
+   export WINE_DBGHELP_OLD_PDB=1
+   ```
+
+2. CSP が使う Windows のフォントが Proton には無いので、代わりのフォントを置く
+
+   ```bash
+   D="$HOME/.local/share/Steam/steamapps/common/assettocorsa/content/fonts/system"
+   F=/usr/share/fonts/truetype/dejavu
+   mkdir -p "$D"
+   cp $F/DejaVuSans.ttf "$D/verdana.ttf"
+   cp $F/DejaVuSans.ttf "$D/segoeui.ttf"
+   cp $F/DejaVuSans-Oblique.ttf "$D/verdanai.ttf"
+   cp $F/DejaVuSansMono.ttf "$D/consola.ttf"
+   ```
+
+CSP を使わずに起動したいときは、1 の行を `export WINEDLLOVERRIDES="dwrite=b" PROTONFIXES_DISABLE=1` に置き換える。
+
 ### launcher.ini を編集した後に起動しなくなった
 
 ```bash

@@ -1,0 +1,51 @@
+{
+ "main": {
+  "finished": true,
+  "time_s": 2648.14,
+  "fuel_ml": 12.5758,
+  "starts": 32,
+  "fuel_with_start_cost_ml": 14.1758,
+  "dist_m": 18027.4,
+  "km_per_l": 1433.5,
+  "km_per_l_with_start_cost": 1271.7,
+  "average_kmh_official": 25.167,
+  "km_per_l_official": 1472.1,
+  "km_per_l_official_with_start_cost": 1306.0,
+  "margin_to_limit_s": 17.73,
+  "turn_entry_max_kmh": 23.2,
+  "turn_max_kmh": 23.45,
+  "v_max_kmh": 30.38,
+  "lateral_max_m": 0.067,
+  "inner_line_margin_min_m": 0.399,
+  "outer_line_margin_min_m": 0.34,
+  "inner_line_crossed_s": 0.0,
+  "outer_line_crossed_s": 0.0,
+  "predicted": {
+   "time": 2647.851018964369,
+   "fuel": 12.454356674731415,
+   "starts": 32
+  }
+ },
+ "baseline": {
+  "finished": true,
+  "time_s": 2531.83,
+  "fuel_ml": 14.2209,
+  "starts": 35,
+  "fuel_with_start_cost_ml": 15.9709,
+  "dist_m": 18093.0,
+  "km_per_l": 1272.3,
+  "km_per_l_with_start_cost": 1132.9,
+  "average_kmh_official": 26.324,
+  "km_per_l_official": 1301.8,
+  "km_per_l_official_with_start_cost": 1159.2,
+  "margin_to_limit_s": 134.04,
+  "turn_entry_max_kmh": 27.55,
+  "turn_max_kmh": 27.58,
+  "v_max_kmh": 31.66,
+  "lateral_max_m": 0.137,
+  "inner_line_margin_min_m": 0.194,
+  "outer_line_margin_min_m": 0.748,
+  "inner_line_crossed_s": 0.0,
+  "outer_line_crossed_s": 0.0
+ }
+}
