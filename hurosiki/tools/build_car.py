@@ -10,8 +10,41 @@ import os
 import shutil
 
 import build_model
-from emc_common import (BUILD_DIR, G, load_params, resistance, torque_points,
-                        variants)
+from emc_common import (BUILD_DIR, G, load_params, resistance, synced_rpm,
+                        torque_points, variants)
+
+
+def subtract_engine_drag(c0, k, params):
+    """1速のまま惰行したときのエンジンフリクションの分を、走行抵抗の係数から差し引く。
+
+    実車は惰行中にエンジンが止まり遠心クラッチが切れるので、エンジンの抵抗はかからない。
+    AC ではギヤが入ったままだとエンジンフリクション（回転数に比例）が車輪にかかるので、
+    その分だけタイヤ・空気の抵抗を減らし、1速のまま惰行して合計が狙いの値になるようにする。
+    フリクションは速度に比例するので c0 + k*v^2 では表せず、10〜75km/h で最小二乗に合わせる。
+    戻り値: (c0', k', 最大のずれ [m/s2])
+    """
+    idn, spec, assumed = params["identified"], params["spec"], params["assumed"]
+    radius, gear = idn["tyre_radius"], spec["gear_ratio"]
+    m_eff = idn["total_mass"] * assumed["rotating_mass_factor"]
+    coast_t = assumed["engine_coast_torque"]
+    speeds = [kmh / 3.6 for kmh in range(10, 76)]
+
+    def engine_decel(v):
+        return coast_t * synced_rpm(v, radius, gear) / 4000.0 * gear / radius / m_eff
+
+    ys = [c0 + k * v * v - engine_decel(v) for v in speeds]
+    # y = a + b*v^2 の最小二乗
+    n = len(speeds)
+    sx = sum(v * v for v in speeds)
+    sxx = sum(v ** 4 for v in speeds)
+    sy = sum(ys)
+    sxy = sum(v * v * y for v, y in zip(speeds, ys))
+    b = (n * sxy - sx * sy) / (n * sxx - sx * sx)
+    a = (sy - b * sx) / n
+    err = max(abs(a + b * v * v - y) for v, y in zip(speeds, ys))
+    if a <= 0 or b <= 0:
+        raise SystemExit("engine_coast_torque が大きすぎて走行抵抗から差し引けません")
+    return a, b, err
 
 
 def fmt(v):
@@ -85,6 +118,10 @@ def build_variant(p, var):
     # ------------------------------------------------------------ car.ini
     # モデル原点はホイールベース中点・地面。物理の原点は重心なので、その差を GRAPHICS_OFFSET で埋める
     gfx_z = wb * (0.5 - front_ratio)
+    # AC はセットアップの燃料をリットル整数で扱い、1L未満は 0 に丸められてエンジンが止まる。
+    # そこで AC の「1L」を実際の 1ml とみなし、比重と消費量を換算する
+    fuel_ml = int(assumed["fuel_ml"])
+    kg_per_ml = 0.00074
     eyes = (0.0, 0.40, -0.30)  # 寝そべり姿勢の頭の位置（モデル座標）
     max_wheel = math.radians(assumed["max_wheel_angle_deg"])
     steer_arm = 0.08  # ナックルアーム長 [m]（suspensions.ini の WBTYRE_STEER と一致させる）
@@ -94,8 +131,8 @@ def build_variant(p, var):
         ("BASIC", [
             ("GRAPHICS_OFFSET", vec(0, -cg_h, gfx_z), "3Dモデル原点と重心のずれ"),
             ("GRAPHICS_PITCH_ROTATION", 0.0),
-            # AC は搭載燃料 1L を約0.74kg として加算するので、その分を引いておく
-            ("TOTALMASS", round(mass - 0.74, 1), "車体46.1kg＋ドライバー・装備。燃料1L分の0.74kgを引いた値"),
+            # AC は搭載燃料の重さを加算するので、その分を引いておく
+            ("TOTALMASS", round(mass - kg_per_ml * fuel_ml, 2), "車体46.1kg＋ドライバー・装備。搭載燃料の重さを引いた値"),
             ("INERTIA", vec(0.5, 0.35, 1.8), "慣性計算用の箱寸法（質量が集中している範囲）"),
         ]),
         ("GRAPHICS", [
@@ -116,14 +153,18 @@ def build_variant(p, var):
             ("STEER_ASSIST", 1.0),
             ("STEER_LOCK", assumed["steer_lock_deg"], "ハンドル中心から片側の切れ角 [deg]"),
             ("STEER_RATIO", round(assumed["steer_lock_deg"] / assumed["max_wheel_angle_deg"], 2)),
-            ("LINEAR_STEER_ROD_RATIO", round(max_wheel * steer_arm / assumed["steer_lock_deg"], 6),
-             "ハンドル1度あたりのタイロッド移動量 [m]"),
+            # AC はハンドル角を STEER_RATIO で割った角度にこの値を掛けてタイロッドを動かす
+            # （ハンドル角1度あたりではない。取り違えると切れ角が STEER_RATIO 分の1になる）
+            ("LINEAR_STEER_ROD_RATIO",
+             round(math.sin(max_wheel) * steer_arm / assumed["max_wheel_angle_deg"], 7),
+             "ハンドル角÷STEER_RATIO の1度あたりのタイロッド移動量 [m]"),
         ]),
         ("FUEL", [
-            ("CONSUMPTION", idn["consumption"] * tune["consumption_scale"],
-             "1秒あたり (rpm*gas*CONSUMPTION)/1000 L。実走ログから同定"),
-            ("FUEL", 1), ("MAX_FUEL", 1),
+            ("CONSUMPTION", idn["consumption"] * tune["consumption_scale"] * 1000,
+             "1秒あたり (rpm*gas*CONSUMPTION)/1000 ml。実走ログから同定。この車の燃料の単位は ml"),
+            ("FUEL", fuel_ml, "搭載燃料 (ml)"), ("MAX_FUEL", fuel_ml),
         ]),
+        ("FUEL_EXT", [("KG_PER_LITER", kg_per_ml, "AC の 1L を 1ml とみなした比重")]),
         ("FUELTANK", [("POSITION", vec(0, 0, 0))]),
         ("RIDE", [
             ("PICKUP_FRONT_HEIGHT", round(spec["ground_clearance"] - cg_h, 3)),
@@ -143,13 +184,15 @@ def build_variant(p, var):
         ("HEADER", [("VERSION", 1), ("POWER_CURVE", "power.lut"), ("COAST_CURVE", "FROM_COAST_REF")]),
         ("ENGINE_DATA", [
             ("ALTITUDE_SENSITIVITY", 0.1),
-            ("INERTIA", assumed["engine_inertia"], "惰行中は実車ではエンジンが切り離されるため小さくしている"),
+            ("INERTIA", assumed["engine_inertia"], "単気筒50ccのクランク・フライホイール相当（小さいほどニュートラルで回転が早く落ちる）"),
             ("LIMITER", limiter), ("LIMITER_HZ", 30),
             ("MINIMUM", 800),
         ]),
         ("COAST_REF", [
+            # 0 だとニュートラル・停車時に回転が落ちない。アイドルまで数秒で落ちる最小限のフリクションを入れる。
+            # 1速のまま惰行したときにこれが生む抵抗は、タイヤ・空気の抵抗から差し引いてある
             ("RPM", 4000),
-            ("TORQUE", 0, "エンジンブレーキなし（実車は惰行中エンジン停止・遠心クラッチ切れ）"),
+            ("TORQUE", assumed["engine_coast_torque"], "4000rpm でのエンジンフリクション (Nm)"),
             ("NON_LINEARITY", 0),
         ]),
         ("TURBO_0", [
@@ -172,10 +215,12 @@ def build_variant(p, var):
         ("DIFFERENTIAL", [("POWER", 1.0, "後1輪を2輪で表しているので左右を直結"), ("COAST", 1.0), ("PRELOAD", 0)]),
         ("GEARBOX", [
             ("CHANGE_UP_TIME", 100), ("CHANGE_DN_TIME", 100), ("AUTO_CUTOFF_TIME", 0),
-            ("SUPPORTS_SHIFTER", 0), ("VALID_SHIFT_RPM_WINDOW", 2000), ("CONTROLS_WINDOW_GAIN", 0.4),
+            ("SUPPORTS_SHIFTER", 0), ("VALID_SHIFT_RPM_WINDOW", 6000), ("CONTROLS_WINDOW_GAIN", 0.4),
             ("INERTIA", 0.0005),
         ]),
-        ("CLUTCH", [("MAX_TORQUE", 20)]),
+        ("CLUTCH", [
+            # 滑り中のトルクの勾配 × 計算刻み(3ms) ÷ エンジン慣性 が 1 を下回る値にする（超えると回転が発振する）
+            ("MAX_TORQUE", assumed["clutch_max_torque"])]),
         ("AUTOCLUTCH", [
             ("UPSHIFT_PROFILE", "NONE"), ("DOWNSHIFT_PROFILE", "NONE"), ("USE_ON_CHANGES", 0),
             # 実車は約2500rpmで滑るが、AC では滑り中の駆動力が「その回転数のトルク」になるため、
@@ -242,6 +287,8 @@ def build_variant(p, var):
     # AC: 抵抗力 = 荷重 * RR0 / 1000。同定値は減速度ベースなので回転慣性の分を掛けて力に直す
     rot = assumed["rotating_mass_factor"]
     c0, aero_k = resistance(p, var["resistance"], for_ac=True)  # バリエーションごとの走行抵抗（減速度の係数）
+    # 惰行は1速のまま行う前提。エンジンフリクションの分をタイヤ・空気の抵抗から差し引く
+    c0, aero_k, drag_err = subtract_engine_drag(c0, aero_k, p)
     rr0 = c0 / G * 1000.0 * rot
     grip = assumed["tyre_grip"]
 
@@ -388,7 +435,7 @@ def build_variant(p, var):
         ("TYRES", [("HINT", 1)]),
     ])
     files["setup.ini"] = ini([("DISPLAY_METHOD", [("SHOW_CLICKS", 0)])])
-    files["fuel_cons.ini"] = ini([("FUEL_EVAL", [("KM_PER_LITER", idn["km_per_liter"])])])
+    files["fuel_cons.ini"] = ini([("FUEL_EVAL", [("KM_PER_LITER", idn["km_per_liter"] / 1000.0, "この車の燃料の単位は ml")])])
     for empty in ("mirrors.ini", "analog_instruments.ini", "digital_instruments.ini", "flames.ini",
                   "blurred_objects.ini", "wing_animations.ini", "extra_animations.ini", "suspension_graphics.ini"):
         files[empty] = ""
@@ -440,6 +487,7 @@ def build_variant(p, var):
     print("  総重量 %.1f kg / タイヤ半径 %.4f m / ギヤ比 %.1f" % (mass, radius, spec["gear_ratio"]))
     print("  CdA(AC) %.4f m2 / RR0 %.2f / CONSUMPTION %.3e" % (
         cda_ac, rr0, idn["consumption"] * tune["consumption_scale"]))
+    print("  1速のまま惰行したときの減速度の狙いとのずれ 最大 %.4f m/s2" % drag_err)
     print("  最大トルク %.2f Nm / 最高出力 %.2f hp (%.0f W)" % (peak_t, peak_p, peak_p * 745.7))
     return car_dir
 

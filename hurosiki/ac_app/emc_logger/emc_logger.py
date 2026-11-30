@@ -39,6 +39,8 @@ CUE_STYLE = {
     emc_cues.COAST_CREST: ("COAST TO CREST", (0.0, 0.15, 0.4)),
     emc_cues.COAST: ("COAST", (0.1, 0.1, 0.1)),
 }
+NEUTRAL_STYLE = ("ACCEL! GEAR 1", (0.0, 0.55, 0.1))   # 加速の合図なのにニュートラル
+GEAR_NEUTRAL = 1            # acsys.CS.Gear: 0=R, 1=N, 2=1速
 
 state = {
     "window": None,
@@ -147,6 +149,9 @@ def acMain(ac_version):
 
     car = ac.getCarName(0)
     state["consumption"] = read_car_value(car, "car.ini", "FUEL", "CONSUMPTION", DEFAULT_CONSUMPTION)
+    # 燃料の単位を ml にしている車（比重が極端に小さい）は、L 単位の係数に戻す
+    if 0.0 < read_car_value(car, "car.ini", "FUEL_EXT", "KG_PER_LITER", 0.75) < 0.01:
+        state["consumption"] /= 1000.0
     state["limiter"] = read_car_value(car, "engine.ini", "ENGINE_DATA", "LIMITER", 1e9)
     try:
         strategy = load_strategy()
@@ -159,14 +164,21 @@ def acMain(ac_version):
     return APP_NAME
 
 
-def update_cue(speed, gas, spline):
-    """合図を更新する。設定の無いコースでは速度だけの簡易表示にする。"""
+def update_cue(speed, gas, spline, gear):
+    """合図を更新する。設定の無いコースでは速度だけの簡易表示にする。
+
+    ギヤは1速に入れたままで走る前提（惰行も1速のままで狙いの走行抵抗になるよう調整してある）。
+    加速の合図のときにニュートラルだったら、1速に入れる合図に差し替える。
+    """
     engine = state["engine"]
     if engine is None:
         state["cue"], state["colour"] = "NO STRATEGY", (0.1, 0.1, 0.1)
         return ""
     code, value = engine.update(spline * state["lap_m"], speed, gas >= GAS_ON)
     text, colour = CUE_STYLE[code]
+    if code == emc_cues.ACCEL and gear == GEAR_NEUTRAL and speed > 1.0:
+        text, colour = NEUTRAL_STYLE
+        code = "NEUTRAL"
     state["cue"] = (text % value) if "%" in text else text
     state["colour"] = colour
     return code
@@ -191,7 +203,8 @@ def acUpdate(delta_t):
                 state["starts"] += 1
         state["gas_was_on"] = gas_on
 
-        code = update_cue(speed, gas, spline)
+        gear = ac.getCarState(0, acsys.CS.Gear)
+        code = update_cue(speed, gas, spline, gear)
 
         # 背景色は AC が毎フレーム戻すので、毎回設定する
         window = state["window"]
@@ -228,7 +241,7 @@ def acUpdate(delta_t):
             state["file"].write("%.2f,%.2f,%.0f,%.3f,%.3f,%d,%.1f,%.4f,%d,%.5f,%.2f,%.3f,%.2f,%s\n" % (
                 state["time"], speed, rpm, gas,
                 ac.getCarState(0, acsys.CS.Brake),
-                ac.getCarState(0, acsys.CS.Gear),
+                gear,
                 state["dist"], state["fuel_ml"],
                 ac.getCarState(0, acsys.CS.LapCount),
                 spline, pos[0], pos[1], pos[2], code))

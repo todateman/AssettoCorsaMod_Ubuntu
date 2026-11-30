@@ -27,13 +27,13 @@
     "limiter_rpm": 5500,
     "tyre_grip": 1.0,
     "ac_air_density": 1.184,
-    "engine_inertia": 0.001,
+    "engine_inertia": 0.0003,
     "steer_lock_deg": 90,
-    "max_wheel_angle_deg": 15,
+    "max_wheel_angle_deg": 10,
     "brake_torque": 80,
     "clutch_engage_rpm": [
-      1100,
-      1700
+      900,
+      1400
     ],
     "low_speed_accel": [
       [
@@ -55,7 +55,11 @@
         0.42
       ]
     ],
-    "_comment_accel": "low/high_speed_accel は [km/h, m/s2]。もてぎのログで点数が足りない速度域を、走行戦略書（suzuka_strategy_2027.md の加速力の表。同じ LOG0672 の fit-accel と外挿）の値で補う"
+    "_comment_accel": "low/high_speed_accel は [km/h, m/s2]。もてぎのログで点数が足りない速度域を、走行戦略書（suzuka_strategy_2027.md の加速力の表。同じ LOG0672 の fit-accel と外挿）の値で補う",
+    "engine_coast_torque": 0.02,
+    "fuel_ml": 180,
+    "clutch_max_torque": 4.0,
+    "_comment_engine": "engine_coast_torque は 4000rpm でのエンジンフリクション [Nm]（回転数に比例）。ニュートラル・停車時に回転がアイドルまで数秒で落ちる最小限の値。1速のまま惰行したときにこれが生む抵抗は、build_car.py がタイヤの転がり抵抗と空気抵抗から差し引くので、1速のまま惰行して狙いの走行抵抗になる"
   },
   "ac_tuning": {
     "_comment": "AC内の走行テスト結果で合わせ込むための倍率（1.0 = 狙いの値そのまま）。AC に書き出す値にだけ掛かり、机上の計算（simulate / make_strategy）には掛からない",

@@ -92,6 +92,18 @@ if [ -f "$PY_INI" ] && ! grep -q '^\[EMC_LOGGER\]' "$PY_INI"; then
     echo "python.ini に EMC_LOGGER を追加しました"
 fi
 
+# 保存済みセットアップの燃料を補正する（この車の燃料の単位は ml。以前の版の 0 や 1 が残っていると、
+# 読み込まれてエンジンが始動しない・すぐ止まる）。変更前のファイルは .bak に残す
+FUEL_ML="$(tr -d '\r' < "$HERE/build/$CAR_BASE/data/car.ini" | sed -n 's/^MAX_FUEL=\([0-9]*\).*/\1/p')"
+for SETUP in "$AC_DOCS/setups/$CAR_BASE"/*/*.ini "$AC_DOCS/setups/${CAR_BASE}"_*/*/*.ini; do
+    [ -f "$SETUP" ] || continue
+    if tr -d '\r' < "$SETUP" | grep -A1 '^\[FUEL\]' | grep -qE '^VALUE=[01]$'; then
+        cp "$SETUP" "$SETUP.bak"
+        sed -i "/^\[FUEL\]/,/^VALUE=/ s/^VALUE=[01]\(\r\{0,1\}\)\$/VALUE=$FUEL_ML\1/" "$SETUP"
+        echo "  セットアップの燃料を $FUEL_ML ml に補正: $SETUP"
+    fi
+done
+
 echo "  アプリ : $APP_DST"
 echo "Content Manager で車両「HUROSIKI (...)」を選んで走行してください。"
 echo "走行ログは $APP_DST/logs/ に保存されます。"
