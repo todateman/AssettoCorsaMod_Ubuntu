@@ -459,6 +459,15 @@ cd ~/AssettoCorsaMod_Ubuntu/hurosiki
 Content Manager で車両 **HUROSIKI (Honda Eco Mileage Challenge)**、コース **Tochigi Oval** を選んで走行する。
 同定方法・AC 内での合わせ込み手順・実車との違いは [hurosiki/README.md](hurosiki/README.md) を参照。
 
+## Step 13: スーパーマイレッジカーチャレンジ広島のコース
+
+```bash
+cd ~/AssettoCorsaMod_Ubuntu/hiroshima
+./install.sh --build
+```
+
+コースの根拠・仮定・TreCorsa での景観追加は [hiroshima/README.md](hiroshima/README.md) を参照。
+
 ---
 
 ## UCM 2016 EMC MOD 適用済みパラメータ一覧

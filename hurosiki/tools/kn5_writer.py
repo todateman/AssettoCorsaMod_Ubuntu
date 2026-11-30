@@ -82,9 +82,11 @@ class Mesh:
 class Node:
     """変換ノード（ダミー）。子に Node か Mesh を持つ。"""
 
-    def __init__(self, name, pos=(0.0, 0.0, 0.0), children=None):
+    def __init__(self, name, pos=(0.0, 0.0, 0.0), children=None, axes=None):
         self.name = name
         self.pos = pos
+        # 回転: (X軸, Y軸, Z軸) の単位ベクトル。X=左, Y=上, Z=前。省略時は回転なし
+        self.axes = axes or ((1, 0, 0), (0, 1, 0), (0, 0, 1))
         self.children = children or []
 
     def add(self, child):
@@ -94,7 +96,8 @@ class Node:
     def pack(self):
         out = struct.pack("<i", 1) + _string(self.name) + struct.pack("<iB", len(self.children), 1)
         x, y, z = self.pos
-        out += struct.pack("<16f", 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1)
+        ax, ay, az = self.axes
+        out += struct.pack("<16f", *ax, 0, *ay, 0, *az, 0, x, y, z, 1)
         for child in self.children:
             out += child.pack()
         return out

@@ -99,10 +99,14 @@ def make(params, cfg, var):
     strategy = {
         "track": cfg["track"], "layout": cfg["layout"], "car": var["car_id"],
         "lap_m": round(track.lap_m, 1), "laps": cfg["laps"], "start_m": cfg["start_m"],
-        "on_kmh": st["on_kmh"], "off_kmh": st["off_kmh"], "restart_kmh": st["restart_kmh"],
+        # 加速・停止の速度はコースごとに上書きできる（平坦なコースなど）
+        "on_kmh": cfg.get("on_kmh", st["on_kmh"]), "off_kmh": cfg.get("off_kmh", st["off_kmh"]),
+        "restart_kmh": st["restart_kmh"],
         "cut_lag_s": st["cut_lag_s"],
         "crests": crests,
     }
+    if "goal_m" in cfg:
+        strategy["goal_m"] = cfg["goal_m"]  # ゴールがスタートと別の位置にあるコース
     if var.get("speed_cap_kmh"):
         strategy["speed_cap_kmh"] = var["speed_cap_kmh"]
     return strategy, track, car
@@ -121,7 +125,11 @@ def drive(strategy, track, car):
     lap_start_t = 0.0
     lap_times, crest_log, vmax = [], [], 0.0
     x_lap0 = x
-    while laps < strategy["laps"] and t < 3600:
+    # 規定周回の走行距離。ゴールがスタートの手前にあれば、その分だけ最後の周が短い
+    race_m = strategy["laps"] * track.lap_m
+    if "goal_m" in strategy:
+        race_m -= (strategy["start_m"] - strategy["goal_m"]) % track.lap_m
+    while (x - strategy["start_m"] < race_m if "goal_m" in strategy else laps < strategy["laps"]) and t < 3600:
         code, _ = engine.update(x, v * 3.6, gas)
         brake = code == emc_cues.BRAKE
         if code == emc_cues.ACCEL and not gas:
@@ -148,7 +156,8 @@ def drive(strategy, track, car):
         if v < 0.2 and t > 30 and not gas:
             break
     return {
-        "finished": laps >= strategy["laps"], "laps": laps, "time": t, "fuel": fuel,
+        "finished": laps >= strategy["laps"] or ("goal_m" in strategy and x - strategy["start_m"] >= race_m),
+        "laps": strategy["laps"] if "goal_m" in strategy else laps, "time": t, "fuel": fuel,
         "dist": x - strategy["start_m"], "starts": starts, "lap_times": lap_times,
         "crests": crest_log, "vmax": vmax, "stopped_at": x % track.lap_m,
     }
@@ -182,7 +191,9 @@ def main():
                 print("  机上走行 %d 周: 合計 %d:%02d（1周目 %d 秒、3周目 %d 秒）、燃料 %.1f ml（%.0f km/L）、始動 %d 回、最高 %.0f km/h" % (
                     r["laps"], r["time"] // 60, r["time"] % 60, r["lap_times"][0], r["lap_times"][2],
                     r["fuel"], r["dist"] / r["fuel"], r["starts"], r["vmax"]))
-                print("    3周目の頂上の速度: " + "、".join("%s %.1f km/h" % (k, v) for k, v in steady.items()))
+                if steady:
+                    print("    3周目の頂上の速度: " + "、".join("%s %.1f km/h" % (k, v) for k, v in steady.items()))
+                print("    平均 %.1f km/h（走行距離 %.0f m）" % (r["dist"] / r["time"] * 3.6, r["dist"]))
             else:
                 print("  机上走行: %d 周目の %.0f m で止まりました" % (r["laps"] + 1, r["stopped_at"]))
     print("設定を書き出しました: %s" % out_dir)

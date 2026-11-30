@@ -1,0 +1,37 @@
+{
+  "track_id": "emc_hiroshima",
+  "name": "Hiroshima Driving Center - Expressway Course",
+  "origin": {
+    "_comment": "コース座標の原点。AC では X=東、Y=上（標高 - base_elevation）、Z=南",
+    "lat": 34.4135, "lon": 132.3913, "m_per_deg_lat": 110922.0, "m_per_deg_lon": 91942.0, "base_elevation": 130.0
+  },
+  "straight": {
+    "_comment": "実測。直線の基準線（s=0 の点と方位）と白線の横位置 d [m]（北東へ向いて右が正）。航空写真を 40m 区間ごとに平均して読み取り、850m にわたって ±0.25m で一定だった",
+    "s0_east": -263.5796, "s0_north": -209.5317, "azimuth_deg": 50.05413,
+    "north": {"left": -6.0, "lane": -2.25, "right": 1.25},
+    "south": {"right": 3.0, "lane": 6.625, "left": 10.25}
+  },
+  "ramp": {
+    "_comment": "料金所のランプ（AC のピットレーン）の左端 [s, d]。s=573 以降は航空写真の読み取り、それより手前は左右対称と仮定",
+    "left": [[420, -6.0], [462, -9.7], [480, -10.6], [503, -13.0], [561, -16.7], [573, -16.7], [631, -13.0], [654, -10.6], [672, -9.7], [800, -6.0]],
+    "width": 4.5
+  },
+  "positions": {
+    "_comment": "直線座標 s [m]。大会の競技コース図を、両端の折り返しを基準に縮尺を合わせて読み取った（誤差 ±15m 程度。料金所は図 552m / 写真 566m）",
+    "goal_s": 423, "start_s": 664, "toll_s": 566, "pit_s": 585
+  },
+  "tunnel": {
+    "_comment": "範囲は航空写真の読み取り。高さは仮定。DEM は地表の高さなので、この範囲の路面高は前後から補間する",
+    "s_from": -42, "s_to": 4, "height": 5.0,
+    "shed_s_from": 0, "shed_s_to": 66
+  },
+  "assumed": {
+    "_comment": "資料から決められない値",
+    "friction": 0.97, "inner_shoulder": 0.5, "outer_shoulder": 1.0, "wall_height": 0.8, "wall_offset": 0.3
+  },
+  "line": {
+    "_comment": "AI ライン（周回距離の基準）。公式案内の『後続は外側から追い抜く』『平坦な内側を走行』に合わせ、直線は右側の車線の中央、折り返しは内側の平坦車線の中央",
+    "straight_offset": 1.75, "blend_m": 14
+  },
+  "event": {"laps": 8, "published_distance_m": 18513, "min_average_kmh": 25}
+}
