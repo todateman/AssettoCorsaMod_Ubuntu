@@ -31,7 +31,7 @@ cd ~/AssettoCorsaMod_Ubuntu/t248
 
 4. Steam の「プレイ」で起動すると、49インチが 4K の主ディスプレイに切り替わり、AC は全画面でそこに表示される。Content Manager を終了すると、画面の配置・解像度と映像設定は元に戻る。
 
-> **VR やモニター1枚でのプレイに戻すとき**: 起動オプションを `ac_launch_vr.sh` / `ac_launch.sh` に戻す。操作設定（ハンコンの割り当て）はそのままで使える。
+> **VR やモニター1枚でのプレイに戻すとき**: 起動オプションを `ac_launch_vr.sh` / `ac_launch.sh` に戻す。操作設定（ハンコンの割り当て・FFB）はそのままで使える。`ac_launch_t248.sh` は終了時に映像設定（VR 用の `CAMERA MODE=OPENVR` を含む）を元に戻すので、VR へ切り替えるときに Content Manager で設定し直す必要はない。VR で視点がずれたら、ハンコンの OPTIONS ボタンで再センタリングする。
 
 ## プリセットの中身
 
@@ -47,6 +47,11 @@ cd ~/AssettoCorsaMod_Ubuntu/t248
 | クラッチ | `ABS_THROTTLE`（同上） | AXLE 6（スライダー）、反転 |
 | シフトアップ | 右パドル `BTN_THUMB` | BUTTON 1 |
 | シフトダウン | 左パドル `BTN_TRIGGER` | BUTTON 0 |
+| 視点の切り替え（F1 と同じ） | 右側のひし形の上（PS 版の △）`BTN_THUMB2` | BUTTON 2 |
+| 左を見る（押している間） | 右側のひし形の左（□）`BTN_TOP` | BUTTON 3 |
+| 右を見る（押している間） | 右側のひし形の右（○）`BTN_TOP2` | BUTTON 4 |
+| 振り返り（押している間） | 右側のひし形の下（×）`BTN_PINKIE` | BUTTON 5 |
+| VR の視点の再センタリング | 中央付近右側の OPTIONS `BTN_BASE2` | BUTTON 7 |
 
 FFB は T248（ギアとベルトの組み合わせ）向けに、全体の強さ 90%、最小の力 5%、縁石 30%・路面 30%・ABS 25%、スリップ 0%。CSP のソフトロック（車ごとの切れ角の端でハンドルを止める）を有効にする。
 
@@ -76,6 +81,8 @@ FFB は T248（ギアとベルトの組み合わせ）向けに、全体の強�
 ```bash
 evtest /dev/input/by-id/usb-Thrustmaster_Thrustmaster_Racing_Wheel_FFB-event-joystick
 ```
+
+ボタンは Event code の小さい順に番号が付く（`BTN_TRIGGER` 288〜303 → BUTTON 0〜15、`BTN_TRIGGER_HAPPY1` 704〜713 → BUTTON 16〜25）。ほかのボタンを割り当てたいときは、evtest で押したボタンの Event code からこの規則で番号を出し、`controls_t248.ini` に書いて `./install.sh` をもう一度実行する。
 
 Proton（Wine）は Linux の軸を `X, Y, Z, RX, RY, RZ, THROTTLE, RUDDER` の順に DirectInput の `X, Y, Z, Rx, Ry, Rz, スライダー0, スライダー1` へ並べるので、AC の AXLE 番号は evtest の Event code（0〜7）と同じになる。Content Manager でアクセルを踏んで割り当てたときも AXLE 5 になることを確かめた。
 
