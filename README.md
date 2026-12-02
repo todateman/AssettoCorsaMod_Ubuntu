@@ -634,7 +634,9 @@ Proton 側は GE-Proton に含まれる「wineopenvr」パッチ（VR_OVERRIDE �
 
 **`wivrn_absolute_runtime.json` を `~/.config/openxr/1/` に置いてはいけない**: これが最大のハマりどころだった。`PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES=1` を指定すると、pressure-vessel は `~/.config/openxr/1/` ディレクトリ全体を **空の tmpfs で置き換えて隠し**、その内容を元にコンテナ内の別の場所（`overrides/etc/xdg/openxr/1/`）へ絶対パス版のマニフェストを自動生成する。このため `XR_RUNTIME_JSON` で指すファイルを `~/.config/openxr/1/` の中に置くと、コンテナ内でそのディレクトリごと消えてしまい `failed to open ...active_runtime.json` エラーになる（実際に `PRESSURE_VESSEL_VERBOSE=1` でこの動作をログから確認した）。`~/AssettoCorsaMod_Ubuntu/` など `~/.config/openxr/1/` 以外の場所に置くこと。
 
-複製のコマンド（クローン直後と、WiVRnがアップデートされて `libopenxr_wivrn.so` / `xrizer` のAPIが変わった場合に実行する）：
+**WiVRn が更新されたら複製し直す必要がある**: 古い複製のままだと新しい WiVRn サーバーにつながらず、xrizer のログに `ERROR_RUNTIME_UNAVAILABLE` が出て VR に映らない（2026-12 に Flatpak の自動更新で 26.11 になったときに実際に起きた）。`ac_launch_vr.sh` は起動のたびに Flatpak 側と1ファイルずつ比べ、違っていれば AC を起動する前に自動でコピーし直す（システム全体の Flatpak と `~/.local/share/flatpak` のどちらでもよい）。
+
+複製のコマンド（クローン直後に実行する。WiVRn の更新後は上記のとおり `ac_launch_vr.sh` が自動で行う）：
 
 ```bash
 mkdir -p "$HOME/AssettoCorsaMod_Ubuntu/wivrn_openxr_runtime" "$HOME/AssettoCorsaMod_Ubuntu/xrizer"
@@ -787,6 +789,7 @@ GUIでも画面右上のクイック設定、または「設定」→「サウ�
 
 原因切り分けの手順：
 
+0. WiVRn が更新されていないか確認（`flatpak info io.github.wivrn.wivrn` の Date）。更新後は `wivrn_openxr_runtime/` と `xrizer/` の複製が古くなり、この症状になる。`ac_launch_vr.sh` が起動時に自動で複製し直すので、`~/.local/bin/ac_launch_vr.sh` がリポジトリの最新版と同じかを確認する
 1. WiVRnダッシュボードが起動していて "Running" が ON か確認
 2. Quest 3S 側で WiVRn アプリが接続済みか確認（`ss -tnp | grep wivrn` でホスト側から見て `ESTAB` になっているか）
 3. `XR_RUNTIME_JSON` で指しているファイルが `~/.config/openxr/1/` の中に置かれていないか確認（上記「仕組み」章参照。ここに置くとpressure-vesselに隠されて必ず失敗する）
@@ -802,6 +805,20 @@ GUIでも画面右上のクイック設定、または「設定」→「サウ�
 #### VR起動直後、視点の位置がコックピットとズレている
 
 上記 Step VR-5 を参照。`Ctrl + Space` で再センタリングする。
+
+---
+
+## Thrustmaster T248 + 49インチディスプレイでの実行
+
+ハンコン Thrustmaster T248 と 49インチの外部ディスプレイ（HDMI）でプレイするためのプリセット。手順と中身は [t248/README.md](t248/README.md)。
+
+```bash
+cd ~/AssettoCorsaMod_Ubuntu/t248
+./install_ffb_driver.sh   # FFB ドライバ hid-tmff2（初回だけ、sudo が必要）
+./install.sh              # 操作設定の適用と起動スクリプトの配置
+```
+
+Steam の起動オプションを `~/.local/bin/ac_launch_t248.sh %command%` にすると、起動中だけ 49インチが 4K の主ディスプレイになり、AC が全画面で表示される（終了時に元へ戻る）。
 
 ---
 
@@ -888,6 +905,7 @@ jstest /dev/input/js0
 | --- | --- | :-: |
 | Logicool G29 | コスパ良好、Linux対応実績あり | |
 | Thrustmaster T300RS | FFB品質が高い | |
+| Thrustmaster T248 | Linux の FFB には hid-tmff2 が必要（[t248/README.md](t248/README.md)） | &check; |
 | ゲームパッド（DS4/Xbox） | とりあえず動作確認用に可 | &check; |
 | キーボード | コースレイアウト把握のみなら可 | |
 
