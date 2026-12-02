@@ -805,6 +805,20 @@ GUIでも画面右上のクイック設定、または「設定」→「サウ�
 
 ---
 
+## Thrustmaster T248 + 49インチディスプレイでの実行
+
+ハンコン Thrustmaster T248 と 49インチの外部ディスプレイ（HDMI）でプレイするためのプリセット。手順と中身は [t248/README.md](t248/README.md)。
+
+```bash
+cd ~/AssettoCorsaMod_Ubuntu/t248
+./install_ffb_driver.sh   # FFB ドライバ hid-tmff2（初回だけ、sudo が必要）
+./install.sh              # 操作設定の適用と起動スクリプトの配置
+```
+
+Steam の起動オプションを `~/.local/bin/ac_launch_t248.sh %command%` にすると、起動中だけ 49インチが 4K の主ディスプレイになり、AC が全画面で表示される（終了時に元へ戻る）。
+
+---
+
 ## トラブルシューティング
 
 ### ゲームが起動しない
@@ -888,6 +902,7 @@ jstest /dev/input/js0
 | --- | --- | :-: |
 | Logicool G29 | コスパ良好、Linux対応実績あり | |
 | Thrustmaster T300RS | FFB品質が高い | |
+| Thrustmaster T248 | Linux の FFB には hid-tmff2 が必要（[t248/README.md](t248/README.md)） | &check; |
 | ゲームパッド（DS4/Xbox） | とりあえず動作確認用に可 | &check; |
 | キーボード | コースレイアウト把握のみなら可 | |
 
