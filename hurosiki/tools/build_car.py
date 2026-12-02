@@ -439,7 +439,12 @@ def build_variant(p, var):
     ])
     files["setup.ini"] = ini([("DISPLAY_METHOD", [("SHOW_CLICKS", 0)])])
     files["fuel_cons.ini"] = ini([("FUEL_EVAL", [("KM_PER_LITER", idn["km_per_liter"] / 1000.0, "この車の燃料の単位は ml")])])
-    for empty in ("mirrors.ini", "analog_instruments.ini", "digital_instruments.ini", "flames.ini",
+    # 炎は出さない（[FLAME_n] を定義しない）。空のファイルだと AC が [HEADER] INTENSITY が無いと errors.txt に書く
+    files["flames.ini"] = ini([
+        ("HEADER", [("EDIT_MODE", 0), ("INTENSITY", 0), ("EDIT_BIG", 0), ("EDIT_STATE", 0),
+                    ("BURN_FUEL_MULT", 0), ("FLASH_THRESHOLD", 7)]),
+    ])
+    for empty in ("mirrors.ini", "analog_instruments.ini", "digital_instruments.ini",
                   "blurred_objects.ini", "wing_animations.ini", "extra_animations.ini", "suspension_graphics.ini"):
         files[empty] = ""
 
