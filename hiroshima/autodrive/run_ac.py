@@ -27,6 +27,7 @@ CFG = os.path.join(DOCS, "cfg")
 PROTON = os.path.join(STEAM, "compatibilitytools.d/GE-Proton11-1")
 RUNTIME = os.path.join(STEAM, "steamapps/common/SteamLinuxRuntime_4")
 HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
 APP_SRC = os.path.join(HERE, "ac_app/emc_autodrive")
 APP_DST = os.path.join(AC, "apps/python/emc_autodrive")
 KEEP = ("race.ini", "video.ini", "controls.ini", "python.ini", "assists.ini", "gameplay.ini", "launcher.ini", "camera_onboard.ini", "acos.ini")
@@ -141,9 +142,10 @@ def use_emc_logger(plan_path, plan):
                           (("POSX", 16), ("POSY", 176), ("VISIBLE", 1), ("BLOCKED", 1), ("SCALE", 0.8))})
 
 
-def write_cfg(plan):
+def write_cfg(plan, vr=False):
     write_race(plan)
-    edit("video.ini", {("CAMERA", "MODE"): "DEFAULT", ("VIDEO", "FULLSCREEN"): 0, ("VIDEO", "WIDTH"): 1920,
+    # VR では OpenVR で描画し、画面のウィンドウはヘッドセットの映像の写し（録画はこれを撮る）
+    edit("video.ini", {("CAMERA", "MODE"): "OPENVR" if vr else "DEFAULT", ("VIDEO", "FULLSCREEN"): 0, ("VIDEO", "WIDTH"): 1920,
                        ("VIDEO", "HEIGHT"): 1080, ("VIDEO", "VSYNC"): 0, ("VIDEO", "FPS_CAP_MS"): plan.get("fps_cap_ms", 8),
                        ("ASSETTOCORSA", "HIDE_STEER"): 1})
     edit("assists.ini", {("ASSISTS", "IDEAL_LINE"): 0, ("ASSISTS", "AUTO_CLUTCH"): 0, ("ASSISTS", "AUTO_SHIFTER"): 0,
@@ -173,7 +175,7 @@ def write_cfg(plan):
     edit("camera_onboard.ini", {("GFORCES", "MIX"): "0,0,0", ("SHAKE", "SCALE"): "0,0,0"})
 
 
-def launch():
+def launch(vr=False):
     # ROS などの PYTHONPATH が AC 内蔵の Python 3.3 に渡ると起動時に落ちるので、必要な変数だけを渡す
     keep = ("HOME", "USER", "LOGNAME", "PATH", "LANG", "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE",
             "XDG_DATA_DIRS", "XDG_CURRENT_DESKTOP", "DBUS_SESSION_BUS_ADDRESS", "SHELL")
@@ -189,12 +191,51 @@ def launch():
     })
     if os.environ.get("AC_WINEDEBUG"):      # 起動の調査用
         env["WINEDEBUG"] = os.environ["AC_WINEDEBUG"]
-    for k in ("VR_OVERRIDE", "XR_RUNTIME_JSON"):
-        env.pop(k, None)
+    if vr:
+        # ac_launch_vr.sh と同じ: xrizer（OpenVR → OpenXR）で WiVRn のランタイムにつなぐ
+        env.update({
+            "VR_OVERRIDE": os.path.join(REPO, "xrizer"),
+            "XR_RUNTIME_JSON": os.path.join(REPO, "wivrn_absolute_runtime.json"),
+            "PRESSURE_VESSEL_FILESYSTEMS_RW": "/run/user/%d/wivrn" % os.getuid(),
+            "PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES": "1",
+        })
     cmd = [os.path.join(RUNTIME, "_v2-entry-point"), "--verb=waitforexitandrun", "--",
            os.path.join(PROTON, "proton"), "waitforexitandrun", os.path.join(AC, "acs.exe")]
     return subprocess.Popen(cmd, cwd=AC, env=env, stdout=open(os.path.join(HERE, "proton.log"), "w"),
                             stderr=subprocess.STDOUT, start_new_session=True)
+
+
+REC_SINK = "ac_record"     # VR のときの録画用の中継の出力
+
+
+def vr_audio_modules():
+    """中継の出力と、そこから WiVRn へ流すループバックのモジュール番号（前回の中断で残ったものも含む）。"""
+    out = subprocess.run(["pactl", "list", "short", "modules"], capture_output=True, text=True).stdout
+    return [l.split()[0] for l in out.splitlines()
+            if "sink_name=%s " % REC_SINK in l + " " or "source=%s.monitor" % REC_SINK in l]
+
+
+def vr_audio_on():
+    """音をヘッドセットへ流しつつ、録画できるようにする。
+
+    wivrn.sink のモニターは何も流れてこない（無音で録れる）ので、AC の音はいったん中継の出力
+    ac_record に出し、そのモニターを録画しながら、ループバックで wivrn.sink へ流す。
+    AC は起動時の既定の出力を使うので、起動前に既定を ac_record にしておく。
+    """
+    vr_audio_off(None)
+    subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=" + REC_SINK,
+                    "sink_properties=device.description=AC_Record"], capture_output=True, check=True)
+    subprocess.run(["pactl", "load-module", "module-loopback", "source=%s.monitor" % REC_SINK, "sink=wivrn.sink",
+                    "latency_msec=30"], capture_output=True)
+    subprocess.run(["pactl", "set-default-sink", REC_SINK], capture_output=True)
+
+
+def vr_audio_off(sink):
+    """既定の出力を元に戻し、中継の出力を片付ける。"""
+    if sink and sink != REC_SINK:
+        subprocess.run(["pactl", "set-default-sink", sink], capture_output=True)
+    for m in reversed(vr_audio_modules()):
+        subprocess.run(["pactl", "unload-module", m], capture_output=True)
 
 
 def game_pids():
@@ -232,6 +273,7 @@ def main():
     ap.add_argument("--record", action="store_true")
     ap.add_argument("--emc-logger", action="store_true", help="EMC Logger の運転支援を表示する")
     ap.add_argument("--report", type=float, default=10, help="経過を表示する間隔 [s]")
+    ap.add_argument("--vr", action="store_true", help="WiVRn（Meta Quest）の VR で走らせる（ac_launch_vr.sh と同じ設定）")
     ap.add_argument("--shots", default="", help="静止画を撮る時刻 [s]（走行開始から、カンマ区切り）")
     a = ap.parse_args()
     if subprocess.run(["pgrep", "-x", "steam"], capture_output=True).returncode:
@@ -239,6 +281,8 @@ def main():
     before = game_pids()
     if before:
         sys.exit("AC または Content Manager が起動中です。終了してから実行してください")
+    if a.vr and not os.path.exists("/run/user/%d/wivrn/comp_ipc" % os.getuid()):
+        sys.exit("WiVRn のサーバーが動いていません。WiVRn を起動して Quest をつないでから実行してください")
     plan = json.load(open(a.plan))
     os.makedirs(a.out, exist_ok=True)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
@@ -247,16 +291,19 @@ def main():
     proc = None
     a.rec = None
     a.pad = vpad.Pad()
+    sink = subprocess.run(["pactl", "get-default-sink"], capture_output=True, text=True).stdout.strip()
     time.sleep(1)
     try:
-        write_cfg(plan)
+        if a.vr:
+            vr_audio_on()
+        write_cfg(plan, a.vr)
         if a.emc_logger:
             use_emc_logger(a.plan, plan)
         shutil.rmtree(APP_DST, ignore_errors=True)
         shutil.copytree(APP_SRC, APP_DST)
         with open(os.path.join(APP_DST, "app.cfg"), "w") as f:
             f.write("k=%r\nlim=%r\n" % (plan["consumption"], plan["limiter"]))
-        proc = launch()
+        proc = launch(a.vr)
         ok = drive(a, plan, proc)
         print("結果:", "完走" if ok else "未完走")
     finally:
@@ -274,6 +321,8 @@ def main():
             shutil.move(os.path.join(EMC_DIR, "logs", n), os.path.join(a.out, n))
         shutil.rmtree(APP_DST, ignore_errors=True)     # 普段の起動で動かないように外す
         restore_cfg()
+        if a.vr:
+            vr_audio_off(sink)
 
 
 def window():

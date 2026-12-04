@@ -86,6 +86,8 @@ python3 run_ac.py data/plan_baseline.json runs/baseline --report 120            
 - AC の設定は `cfg_backup/` に控えてから変え、終了時に元へ戻します（中断しても次の起動時に戻ります）。EMC Logger の走行支援設定も、走行中だけ差し替えます。
 - 画面が消灯していると AC を前面にできず中止します。`gnome-session-inhibit --inhibit idle` を前に付けてください。
 - 他の重い処理と同時に走らせないでください（AC が「CPU OCCUPANCY」の警告を出し、操縦が遅れます）。
+- `--vr` を付けると、`ac_launch_vr.sh` と同じ設定で、VR（Meta Quest + WiVRn）で描画します。先に WiVRn を起動して Quest をつないでおきます。画面のウィンドウにはヘッドセットの映像の写しが出るので、`--record` ではそれを録画します。
+  音は中継用の出力 `ac_record` に出して録画し、そこからヘッドセット（`wivrn.sink`）へ流します。`wivrn.sink` のモニターは無音で、録画に使えないためです。終了時に既定の出力を元に戻し、`ac_record` を片付けます。
 - 自動運転では Custom Shaders Patch（CSP）を読み込みません。CSP を有効にした短い走行（約 390 m）との差は、時間 0.05%・燃料 0.07% でした。
 
 ## しくみ
