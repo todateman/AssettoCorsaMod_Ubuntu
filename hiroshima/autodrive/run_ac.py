@@ -31,7 +31,7 @@ APP_SRC = os.path.join(HERE, "ac_app/emc_autodrive")
 APP_DST = os.path.join(AC, "apps/python/emc_autodrive")
 KEEP = ("race.ini", "video.ini", "controls.ini", "python.ini", "assists.ini", "gameplay.ini", "launcher.ini", "camera_onboard.ini", "acos.ini")
 EMC_DIR = os.path.join(AC, "apps/python/emc_logger")
-EMC_STRATEGY = os.path.join(EMC_DIR, "strategies/emc_hiroshima__emc_hurosiki.json")
+SAVED_STRATEGY = "emc_strategy__"   # 退避した EMC Logger の設定（後ろに元のファイル名を付ける）
 VIEW_DIR = os.path.join(CFG, "cars/emc_hurosiki")     # 視点の設定。元は無いので、終わったら消す
 BACKUP = os.path.join(HERE, "cfg_backup")     # 中断しても次回の起動時に戻せるよう、消えない場所に置く
 
@@ -59,10 +59,10 @@ def restore_cfg():
     if os.path.exists(os.path.join(BACKUP, "view.missing")):
         shutil.rmtree(VIEW_DIR, ignore_errors=True)
         os.remove(os.path.join(BACKUP, "view.missing"))
-    saved = os.path.join(BACKUP, "emc_strategy.json")
-    if os.path.exists(saved):
-        shutil.copy2(saved, EMC_STRATEGY)
-        if digest(saved) != digest(EMC_STRATEGY):
+    for n in [n for n in os.listdir(BACKUP) if n.startswith(SAVED_STRATEGY)]:
+        saved, dst = os.path.join(BACKUP, n), os.path.join(EMC_DIR, "strategies", n[len(SAVED_STRATEGY):])
+        shutil.copy2(saved, dst)
+        if digest(saved) != digest(dst):
             print("EMC Logger の設定を戻せませんでした（控え: %s）" % saved)
             return
         os.remove(saved)
@@ -113,7 +113,7 @@ def write_race(plan):
     text = "\n\n".join(x for x in blocks if x.strip())
     open(os.path.join(CFG, "race.ini"), "w", encoding="utf-8").write(text + "\n")
     edit("race.ini", {
-        ("RACE", "TRACK"): "emc_hiroshima", ("RACE", "CONFIG_TRACK"): "", ("RACE", "MODEL"): plan["car"],
+        ("RACE", "TRACK"): plan.get("track", "emc_hiroshima"), ("RACE", "CONFIG_TRACK"): "", ("RACE", "MODEL"): plan["car"],
         ("RACE", "CARS"): 1, ("RACE", "SKIN"): "00_white", ("RACE", "PENALTIES"): 0, ("RACE", "RACE_LAPS"): 0,
         ("CAR_0", "MODEL"): "-", ("CAR_0", "SKIN"): "00_white", ("CAR_0", "SETUP"): "",
         ("CAR_0", "BALLAST"): 0, ("CAR_0", "RESTRICTOR"): 0,
@@ -128,11 +128,13 @@ def write_race(plan):
     })
 
 
-def use_emc_logger(plan_path):
-    """EMC Logger を表示する。合図の設定は、この走行の間だけ最適パターンに合わせたものに差し替える。"""
+def use_emc_logger(plan_path, plan):
+    """EMC Logger を表示する。計画の隣に strategy_emc_logger.json があれば、合図の設定をこの走行の間だけ差し替える。"""
     src = os.path.join(os.path.dirname(os.path.abspath(plan_path)), "strategy_emc_logger.json")
-    shutil.copy2(EMC_STRATEGY, os.path.join(BACKUP, "emc_strategy.json"))
-    shutil.copyfile(src, EMC_STRATEGY)
+    name = "%s__%s.json" % (plan.get("track", "emc_hiroshima"), plan["car"])
+    if os.path.exists(src):
+        shutil.copy2(os.path.join(EMC_DIR, "strategies", name), os.path.join(BACKUP, SAVED_STRATEGY + name))
+        shutil.copyfile(src, os.path.join(EMC_DIR, "strategies", name))
     edit("python.ini", {("EMC_LOGGER", "ACTIVE"): 1})
     for desk in range(4):
         edit("acos.ini", {("DESK_%d_FORM_EMC Logger" % desk, k): v for k, v in
@@ -249,7 +251,7 @@ def main():
     try:
         write_cfg(plan)
         if a.emc_logger:
-            use_emc_logger(a.plan)
+            use_emc_logger(a.plan, plan)
         shutil.rmtree(APP_DST, ignore_errors=True)
         shutil.copytree(APP_SRC, APP_DST)
         with open(os.path.join(APP_DST, "app.cfg"), "w") as f:

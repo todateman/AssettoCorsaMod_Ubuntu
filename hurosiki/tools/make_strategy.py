@@ -117,10 +117,14 @@ def make(params, cfg, var):
     if "accel_lag_s" in cfg:
         strategy["accel_lag_s"] = cfg["accel_lag_s"]  # 合図から踏むまでの遅れ（机上走行用）
     if "time_limit" in cfg:
-        # 公式の制限時間から、AC のスタート→ゴールが公式より短い分（平均速度で割った時間）を引く
+        # 公式の制限時間から、AC のスタート→ゴールが公式より短い分（平均速度で割った時間）を引く。
+        # official_gap_m が null のコースは、公式距離がスタートとゴールの間隔を含まないので補正しない
         tl = cfg["time_limit"]
         gap = (cfg["start_m"] - cfg.get("goal_m", cfg["start_m"])) % track.lap_m
-        strategy["time_limit_s"] = round(tl["official_s"] - (gap - tl["official_gap_m"]) / tl["average_kmh"] * 3.6, 2)
+        if tl.get("official_gap_m") is None:
+            strategy["time_limit_s"] = tl["official_s"]
+        else:
+            strategy["time_limit_s"] = round(tl["official_s"] - (gap - tl["official_gap_m"]) / tl["average_kmh"] * 3.6, 2)
     if "goal_m" in cfg:
         strategy["goal_m"] = cfg["goal_m"]  # ゴールがスタートと別の位置にあるコース
     if var.get("speed_cap_kmh"):

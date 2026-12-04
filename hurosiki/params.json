@@ -502,6 +502,22 @@
           {"name": "NE", "start_m": 440, "end_m": 532, "approach_m": 120, "slow_m": 200, "off_kmh": 28, "margin_kmh": 1},
           {"name": "SW", "start_m": 1588, "end_m": 1674, "approach_m": 120, "slow_m": 200, "off_kmh": 28, "margin_kmh": 1}
         ]
+      },
+      {
+        "_comment": "Honda エコマイレッジチャレンジ もてぎ 西コース・逆走（motegi/ のコース）。位置 0 はゴール（コントロールライン）、start_m はスタートライン。SOUTH は南端の下りの手前（下りでは加速しない）、S は S 字の頂上。on/off と頂上の目標速度は、3 車両とも制限時間に約 1 分の余裕が残る組（机上走行で 56〜90 秒）",
+        "track": "emc_motegi_west",
+        "layout": "",
+        "laps": 10,
+        "start_m": 130,
+        "goal_m": 0,
+        "on_kmh": 22,
+        "off_kmh": 30,
+        "time_limit": {"_comment": "大会規則書の規定時間 35:22.792（14,741.61 m、平均 25 km/h）。公式距離はスタートとゴールの間隔を含まないので補正しない", "official_s": 2122.792, "official_gap_m": null, "average_kmh": 25},
+        "accel_lag_s": 0.5,
+        "crests": [
+          {"name": "SOUTH", "search_m": [240, 320], "zone_before_m": 120, "target_kmh": 21, "coast_after": "dip"},
+          {"name": "S", "search_m": [530, 600], "zone_before_m": 110, "target_kmh": 12, "coast_after": "dip"}
+        ]
       }
     ]
   }

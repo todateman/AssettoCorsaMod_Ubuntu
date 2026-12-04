@@ -1,0 +1,36 @@
+{
+  "track_id": "emc_motegi_west",
+  "name": "Motegi West Course - Reverse (Eco Mileage)",
+  "source": {
+    "_comment": "元にするコース MOD（assettocorsamods.io の tochigi_racing_ring、作者 Mitja Bonca）。MOD のファイルは変更・複製せず、kn5 はシンボリックリンクで参照する。スタート位置・計時ライン・AI ラインは、このフォルダで生成したもの（models.ini の先頭に置く kn5）で上書きする",
+    "track": "tochigi_racing_ring",
+    "layout": "circuit_west",
+    "layout_kn5": "tochigi_west.kn5"
+  },
+  "event": {
+    "_comment": "2026 もてぎ大会の大会規則書（西コース・逆走）。周長 1.474161 km × 10 周 = 14,741.61 m、規定時間 35分22秒792（= 平均 25 km/h）。公式距離はスタートとゴールの間隔を含まない",
+    "laps": 10,
+    "official_lap_m": 1474.161,
+    "official_distance_m": 14741.61,
+    "official_limit_s": 2122.792,
+    "min_average_kmh": 25,
+    "_comment_desk": "desk_to_drive は、AC の実走の平均速度 ÷ 机上走行の平均速度（2026-12-04、HUROSIKI Motegi 2026 で 2 周の自動運転。408.9 秒 / 机上 404.5 秒）",
+    "desk_to_drive": 0.990
+  },
+  "line": {
+    "_comment": "AI ライン（周回距離の基準）。元のレイアウトの AI ラインに記録された左右のコース幅から中心線を作り、逆回りで左へ寄せて 1 周を公式の周長に合わせる（規則書『低速で走行する車両は左側走行』）。smooth_pts は中心線をならす前後の点数、step_m は点の間隔",
+    "smooth_pts": 3,
+    "step_m": 1.0
+  },
+  "positions": {
+    "_comment": "AI ライン上の距離 [m]。0 はゴール（コントロールライン = 元のレイアウトの AC_TIME_0）。start_m はスタートライン。決勝の車載映像（GPS の距離表示・地図）、コース紹介映像、規則書のコース図の 3 つの読み取りが 125〜148 m で、その中間をとった。誤差 ±15 m 程度",
+    "start_m": 130,
+    "hotlap_before_m": 150
+  },
+  "spawn": {
+    "_comment": "発進位置。count 台分をスタートラインの手前に spacing_m おきに並べる。left_frac は中心線から左（ピット側）への寄せ量（半幅に対する割合）。練習走行（ピット）もスタートラインから始める",
+    "count": 30,
+    "spacing_m": 8.0,
+    "left_frac": 0.5
+  }
+}
