@@ -468,6 +468,17 @@ cd ~/AssettoCorsaMod_Ubuntu/hiroshima
 
 コースの根拠・仮定・TreCorsa での景観追加は [hiroshima/README.md](hiroshima/README.md) を参照。
 
+## Step 14: ホンダエコマイレッジチャレンジ もてぎ 西コース・逆走
+
+Step 8 のもてぎ MOD（`tochigi_racing_ring`）の西コースを、大会と同じ反時計回りにしたコース（`emc_motegi_west`）を作る。MOD のファイルは変更しない。
+
+```bash
+cd ~/AssettoCorsaMod_Ubuntu/motegi
+./install.sh
+```
+
+Content Manager でコース **Motegi West Course - Reverse (Eco Mileage)** を選んで走行する。スタート・ゴールの位置の根拠、走行支援の設定、MOD の利用条件は [motegi/README.md](motegi/README.md) を参照。
+
 ---
 
 ## UCM 2016 EMC MOD 適用済みパラメータ一覧

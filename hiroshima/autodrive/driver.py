@@ -1,7 +1,12 @@
 """plan.json に従って車を操縦する。状態は AC の Python アプリの state.txt から読み、仮想ゲームパッドで操作する。"""
 import math
 import os
+import sys
 import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                                "hurosiki", "ac_app", "emc_logger"))
+import emc_cues  # noqa: E402  （mode = "strategy" で EMC Logger と同じ合図に従う）
 
 
 class State:
@@ -40,6 +45,7 @@ class Driver:
         self.burst, self.target = 0, None
         self.lateral = 0.0
         self.events = []
+        self.engine = emc_cues.CueEngine(plan["strategy"]) if plan.get("mode") == "strategy" else None
 
     def locate(self, s):
         N, x, z = self.N, s["x"], s["z"]
@@ -114,14 +120,20 @@ class Driver:
 
     def throttle(self, s, t):
         p, kmh = self.p, s["kmh"]
-        if p["mode"] == "cues":
-            want = self.cue(s["spline"] * p["cues"]["lap_m"], kmh, self.gas > 0)
+        if p["mode"] in ("cues", "strategy"):
+            if self.engine:     # EMC Logger の合図（頂上・下りの設定を含む）。加速の合図か、止める速度に達していなければ踏む
+                code, _ = self.engine.update(s["spline"] * p["strategy"]["lap_m"], kmh, self.gas > 0)
+                want = code in (emc_cues.ACCEL, emc_cues.STOP_AT, emc_cues.CUT_AT)
+                lags = (p["strategy"].get("accel_lag_s", 0.0), p["strategy"]["cut_lag_s"])
+            else:
+                want = self.cue(s["spline"] * p["cues"]["lap_m"], kmh, self.gas > 0)
+                lags = (p["cues"]["accel_lag_s"], p["cues"]["cut_lag_s"])
             if want and not self.gas:
-                self.go_at = self.go_at if self.go_at is not None else t + p["cues"]["accel_lag_s"]
+                self.go_at = self.go_at if self.go_at is not None else t + lags[0]
                 if t >= self.go_at:
                     self.gas, self.stop_at, self.go_at = 1, None, None
             elif not want and self.gas:
-                self.stop_at = self.stop_at if self.stop_at is not None else t + p["cues"]["cut_lag_s"]
+                self.stop_at = self.stop_at if self.stop_at is not None else t + lags[1]
                 if t >= self.stop_at:
                     self.gas, self.stop_at, self.go_at = 0, None, None
             elif want:
