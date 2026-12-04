@@ -611,7 +611,7 @@ CSP（Custom Shaders Patch）を導入してもレンダラー自体のVR APIは
 Assetto Corsa (OpenVR呼び出し)
    → xrizer (vrclient.so)
    → OpenXR ランタイム = WiVRn (libopenxr_wivrn.so)
-   → Quest 3S（Wi-Fi経由でストリーミング表示）
+   → Quest 3S（Wi-Fi または USB ケーブル経由でストリーミング表示）
 ```
 
 Proton 側は GE-Proton に含まれる「wineopenvr」パッチ（VR_OVERRIDE 環境変数でSteamVRを介さず任意のOpenVRランタイムを指定できる機能）を利用する。  
@@ -707,6 +707,68 @@ CSP の VR Tweaks（推奨設定）：
 2. **Running** トグルが ON になっていることを確認（ダッシュボードを閉じるとサーバーも停止するので、プレイ中は開いたままにする）
 3. Quest 3S を装着し WiVRn アプリを起動 → PC名を選んで接続（ペアリング済みなら PIN 入力は不要のはず）
 
+Wi-Fi で映像がカクつく場合は、次の Step VR-4.5 の USB 有線接続に切り替える。
+
+### Step VR-4.5: USB ケーブルで有線接続する（カクつき対策・推奨）
+
+Wi-Fi 接続では、電波の混み具合で映像が時々カクつく。Windows では Meta Horizon Link（Link ケーブル）で有線接続できるが、Meta Horizon Link は Windows 専用で Ubuntu では使えない。代わりに **WiVRn の USB 接続**を使う。
+
+#### USB 接続の仕組み
+
+`adb reverse` で、ヘッドセットの `localhost:9757` を PC の WiVRn サーバー（ポート 9757）へ USB ケーブル越しに転送し、ヘッドセットの WiVRn アプリを `wivrn+tcp://127.0.0.1:9757` を接続先に指定して起動する。映像・トラッキング・音声はすべて USB ケーブルの中を通るので、Wi-Fi の影響を受けない。
+
+```text
+WiVRn サーバー (PC :9757)
+   ⇄ adb reverse（USB ケーブル）
+   ⇄ Quest 3S の localhost:9757 ← WiVRn アプリ（wivrn+tcp://127.0.0.1:9757）
+```
+
+WiVRn ダッシュボードの「USBで接続する」ボタンも同じ処理をしている。`quest_usb/connect.sh` はそれをコマンドで行い、つながらないときに原因（USB デバッグの未許可、udev ルールが無い、アプリが入っていない等）を表示する。
+
+> WiVRn 26.9 以降には、adb を使わずに USB を仮想ネットワーク（USB Ethernet）として使う「Native USB mode」もある。ただし、ホスト側の NetworkManager の設定が必要なことと、Flatpak 版で使えるかがはっきりしないことから、ここでは公式 README に手順がある adb 方式を使っている。
+
+#### 準備（最初に一度だけ）
+
+1. **ヘッドセットの開発者モードを ON にする**（adb を使うために必要）
+   1. <https://developers.meta.com/horizon/> に Meta アカウントでログインし、開発者の組織（Organization）を作る（無料）
+   2. スマートフォンの **Meta Horizon アプリ** → **デバイス** → Quest 3S → **ヘッドセットの設定** → **開発者モード** を ON
+   3. ヘッドセットを再起動する
+2. **adb を入れる**
+
+   ```bash
+   sudo apt install adb
+   ```
+
+3. **Quest 用の udev ルールを入れる**: Ubuntu の `adb` パッケージに付いてくる udev ルール（`/lib/udev/rules.d/51-android.rules`）には Quest（USB ベンダー ID `2833`）が載っていない。このままだと `adb devices` に `no permissions` と出て使えないので、ルールを追加する（中身は [quest_usb/51-meta-quest.rules](quest_usb/51-meta-quest.rules)）。
+
+   ```bash
+   ~/AssettoCorsaMod_Ubuntu/quest_usb/connect.sh --install-udev
+   ```
+
+4. **USB ケーブルでつなぎ、USB デバッグを許可する**: データ通信ができる USB 3 のケーブル（Link ケーブルや USB-C 3.x のケーブル。充電専用は不可）で、PC の USB 3 ポート（青いポートや USB-C）とつなぐ。ヘッドセットをかぶると「USB デバッグを許可しますか？」と出るので、**「このコンピューターから常に許可」にチェックして「許可」**を押す。
+
+   ```bash
+   adb devices -l   # 「device」と出れば OK（「unauthorized」なら上の許可がまだ）
+   lsusb -t         # Quest の行が 5000M 以上なら USB 3 でつながっている（480M なら USB 2）
+   ```
+
+#### 毎回の接続手順
+
+1. WiVRn ダッシュボードを起動し、**Running** を ON にする（Step VR-4 と同じ）
+2. Quest 3S を USB ケーブルで PC につなぐ
+3. 次を実行する（またはダッシュボードの「**USBで接続する**」ボタンを押す）
+
+   ```bash
+   ~/AssettoCorsaMod_Ubuntu/quest_usb/connect.sh
+   ```
+
+   Wi-Fi でつながっていた場合は、いったん切ってから USB でつなぎ直す。「USB で接続しました」と出たら、Step VR-5 と同じように Assetto Corsa を起動する（起動オプションの `ac_launch_vr.sh` はそのままでよい）。
+
+- ケーブルを挿すたびに自動でつなぎたい場合は、ダッシュボードの「**USBにて自動接続**」を ON にする。
+- Wi-Fi の接続に戻すときは `~/AssettoCorsaMod_Ubuntu/quest_usb/connect.sh --off` を実行し、ヘッドセットの WiVRn アプリから PC を選んでつなぎ直す。
+- USB 接続中も、ヘッドセットは USB から充電される（給電が消費に追いつかず、長時間だとバッテリーは減ることがある）。
+- adb reverse の転送は PC 内の通信（127.0.0.1）なので、ファイアウォール（ufw）の設定は不要。
+
 ### Step VR-5: Assetto Corsa を起動
 
 1. Steam の「プレイ」ボタンで起動（Step VR-1 の起動オプションが有効な状態で）
@@ -779,7 +841,7 @@ GUIでも画面右上のクイック設定、または「設定」→「サウ�
 - **カーネルの ntsync 非対応**: 動作確認時点のカーネルは `6.8.0-134-generic`。ntsync（Proton/Wineの同期プリミティブ高速化、VRのフレームタイミング安定に寄与）は Linux 6.15+ が必要で、現状は未対応（`/dev/ntsync` なし）。GE-Proton は自動的に esync/fsync にフォールバックするため起動自体は可能だが、フレームジッターやパフォーマンス低下が出る場合はカーネル更新を検討する。
 - **モーションスムージング非対応**: WiVRn には Windows版ソリューション（ALVR含む）にあるようなスペースワープ/モーションスムージングが無い。フレームレートが不足する場合はWiVRnアプリ側の「Stream resolution」を下げて対応する。
 - **xrizer は開発中**: WiVRnのFAQでも「xrizerはまだ未成熟」と明記されている。ハンドコントローラーのモデル表示等の細部は未実装だが、AC自体はステアリングホイール/ゲームパッド操作が前提のため実害は小さい。
-- **有線接続の検討**: Wi-Fi環境の遅延・帯域が不安定な場合、ルーターとPC間は必ず有線ギガビット接続にすること（無線ホットスポット経由は非対応）。
+- **Wi-Fi で使う場合**: ルーターとPC間は必ず有線ギガビット接続にすること（無線ホットスポット経由は非対応）。それでも映像がカクつく場合は、Step VR-4.5 の USB 有線接続に切り替える。
 
 ### VR関連のトラブルシューティング
 
@@ -801,6 +863,19 @@ GUIでも画面右上のクイック設定、または「設定」→「サウ�
    ```
 
    ただし標準出力への出力なので、`exec "$@" > /tmp/ac_vr_debug.log 2>&1` のように明示的にリダイレクトしないとログが流れて消えてしまう（Steamの起動オプション経由だと標準出力を直接確認できないため）。
+
+#### USB 接続（`quest_usb/connect.sh`）でつながらない
+
+| 表示 | 原因と対処 |
+| --- | --- |
+| `WiVRn サーバーが動いていません` | WiVRn ダッシュボードを起動し、Running を ON にする |
+| `WiVRn サーバーが接続を待ち受けていません` | 別の接続が残っている。ダッシュボードで Disconnect してから再実行する |
+| `USB の使用権限がありません`（`adb devices` に `no permissions`） | `quest_usb/connect.sh --install-udev` を実行し、ケーブルを挿し直す |
+| `USB デバッグを許可しますか？` の案内が出たまま進まない（`unauthorized`） | ヘッドセットをかぶって許可を押す。ダイアログが出ないときはケーブルを挿し直す |
+| `Quest が adb に見えません` | 開発者モードが ON か、データ通信ができるケーブルか確認する |
+| `まだつながっていません` | ヘッドセットをかぶる（外したままだとアプリが動かないことがある）。初めての PC なら、ヘッドセットに出る PIN をダッシュボードで入力してペアリングする |
+
+USB でつながっているのにカクつく場合は、`lsusb -t` で USB 2（480M）になっていないか確認する。USB 2 だと帯域が足りないことがある。
 
 #### VR起動直後、視点の位置がコックピットとズレている
 
