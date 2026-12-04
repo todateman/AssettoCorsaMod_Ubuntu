@@ -1,0 +1,50 @@
+{
+  "track_id": "emc_suzuka_east",
+  "name": "Suzuka East Course (Eco Mileage)",
+  "source": {
+    "_comment": "元にするコース MOD（rt_suzuka、Reboot Team の ACC 移植版）の東コース。MOD のファイルは変更・複製せず、kn5 などはシンボリックリンクで参照する。スタート位置・ゴール（計時ライン）・AI ラインは、このフォルダで生成したもの（models.ini の先頭に置く kn5）で上書きする",
+    "track": "rt_suzuka",
+    "layout": "suzukaeast",
+    "layout_kn5": "suzuka_acobjects_east.kn5"
+  },
+  "event": {
+    "_comment": "2026 鈴鹿大会の競技規則（第 2 章 第 1 項）。CN グループ I〜IV は 8 周 17,616 m・規定時間 42分16秒70以内（= 平均 25 km/h）。CN 二輪車・2 人乗りは 5 周 10,887 m。2 つの距離から、1 周 2,243 m（東コースの公式の周長）と、スタートがゴールの 328 m 先にあることが分かる（8 × 2,243 − 328 = 17,616、5 × 2,243 − 328 = 10,887）。公式距離はスタートとゴールの間隔を含んでいるので、規定時間は補正しない",
+    "laps": 8,
+    "official_lap_m": 2243,
+    "official_distance_m": 17616,
+    "official_gap_m": 328,
+    "official_limit_s": 2536.7,
+    "min_average_kmh": 25,
+    "_comment_desk": "desk_to_drive は、AC の実走の平均速度 ÷ 机上走行の平均速度（2026-12-04、HUROSIKI Motegi 2026 で 8 周の自動運転。1,884.7 秒 / 机上 1,904.3 秒）",
+    "desk_to_drive": 1.01
+  },
+  "line": {
+    "_comment": "AI ライン（周回距離の基準）。周長は公式の値に合わせず、車載映像のライン取り（コーナーは内側に寄せ、コーナーの間はまっすぐつなぐ）を、『1 周の距離 ＋ 旋回抵抗を距離に換算したもの』の最小化で求める（tools/emc_line.py）。縁石（KERB）と緑の塗装帯（GREEN）は、パンクやスピンの危険があるので踏まない: avoid_kn5 の物理メッシュのうち avoid_surfaces の路面から、車体の半分 ＋ 余裕だけ離す。half_width_m は車体の半分（0.32 m）＋ コースの端・縁石との余裕 0.4 m。opt_step_m は最適化する点の間隔、step_m は AI ラインの点の間隔",
+    "avoid_kn5": [
+      "suzuka_collision.kn5"
+    ],
+    "avoid_surfaces": [
+      "KERB",
+      "GREEN"
+    ],
+    "half_width_m": 0.72,
+    "opt_step_m": 2.0,
+    "step_m": 1.0
+  },
+  "positions": {
+    "_comment": "AI ライン上の距離 [m]。0 はゴール。control_to_start_m はコントロールライン（元のレイアウトの AC_TIME_0）からスタートまで。スタートはピットレーンの中で、2026 年の練習走行の車載映像（走行距離・標高の表示）、2026 年の決勝の車載映像（速度表示の積分と周回表示）、自チームの走行戦略書の 3 つが 55〜110 m で、その中央の値。誤差 ±30 m 程度。gap_m はスタートとゴールの間隔（競技規則の 328 m。間はほぼ直線なので AI ライン上でもそのまま使う）。start_m = gap_m",
+    "control_to_start_m": 80,
+    "gap_m": 328,
+    "start_m": 328,
+    "hotlap_before_m": 150
+  },
+  "spawn": {
+    "_comment": "発進位置。count 台分を、ピットレーンのスタート位置から後ろへ spacing_m おきに並べる（元のレイアウトの 36 台分をすべて上書きする）。練習走行（ピット）もスタート位置から始める",
+    "count": 36,
+    "spacing_m": 6.0
+  },
+  "goal_gate": {
+    "_comment": "ゴールの計時ライン（AC_TIME_0）の両端を、コースの端から外へ margin_m 広げる。AC の周回カウンタはここで切り替わる",
+    "margin_m": 3.0
+  }
+}

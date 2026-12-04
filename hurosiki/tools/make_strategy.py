@@ -75,6 +75,26 @@ def crest_cut_table(track, car, crest_m, zone_start_m, target_kmh):
     return table
 
 
+def coast_slope_end(track, car, crest_m, on_kmh, window=25.0, step=5.0):
+    """頂上の先で、惰行しても速度が上がらなくなる位置（25 m 平均の下り勾配が、on_kmh での惰行の抵抗より緩くなるところ）。
+
+    頂上の先のくぼみまでの区間（coast_after = "dip" と同じ範囲）を超えない。
+    下りが短く、その先がほぼ平ら（勾配が走行抵抗と釣り合う）なコースで、平らな所まで「加速しない」にしないために使う。
+    """
+    dip = track.extreme(crest_m, crest_m + 250, highest=False)
+    v2 = (on_kmh / 3.6) ** 2
+    need = (car.c0 + car.k * v2) * car.m_eff / (car.mass * G)     # これより急な下りなら惰行で速度が上がる
+    x, descended = crest_m, False
+    while x < dip:
+        g = (track.height(x + window) - track.height(x)) / window
+        if g < -need:
+            descended = True
+        elif descended:
+            return x
+        x += step
+    return dip
+
+
 def make(params, cfg, var):
     track = Track(cfg["track"], cfg["layout"])
     car = CarModel(params, var["resistance"])
@@ -85,6 +105,8 @@ def make(params, cfg, var):
         crest_m = track.extreme(c["search_m"][0], c["search_m"][1])
         if c["coast_after"] == "bottom":
             coast_end = bottom  # コースの最低点まで加速しない
+        elif c["coast_after"] == "slope":
+            coast_end = coast_slope_end(track, car, crest_m, cfg["on_kmh"])  # 惰行で速度が上がる下りの間だけ
         else:
             coast_end = track.extreme(crest_m, crest_m + 250, highest=False)  # 頂上の先のくぼみまで
         zone_start = crest_m - c["zone_before_m"]

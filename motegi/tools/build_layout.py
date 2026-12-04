@@ -7,14 +7,14 @@ MOD のファイルは読むだけで、変更も複製もしない（kn5 は in
 
 - emc_motegi_west.kn5 : スタート位置・ピット・計時ラインなどのダミーノードだけの kn5。
                         models.ini の先頭に置き、MOD の同名のダミー（時計回り向き）より先に見つかるようにする
-- ai/fast_lane.ai     : 逆回りの AI ライン（周回距離の基準。ゴール = 0 m）
+- ai/fast_lane.ai     : 逆回りの燃費の良い走行ライン（周回距離の基準。ゴール = 0 m）。縁石は踏まない。tools/emc_line.py で求める
 - ai/pit_lane.ai      : ピットレーンを逆向きにしたもの
 - data/*.ini          : カメラは逆回りに変換。路面などは MOD の設定をそのまま使う
                         （区間名 sections.ini は GP コースの位置のままで西コースと合わないので作らない）
 - map.png・ui/        : このレイアウトの地図とプレビュー
 
 使い方: python3 build_layout.py
-必要  : python3 と Pillow、導入済みの tochigi_racing_ring
+必要  : python3・numpy・Pillow、導入済みの tochigi_racing_ring
 """
 import json
 import math
@@ -31,9 +31,12 @@ ROOT = os.path.dirname(HERE)
 REPO = os.path.dirname(ROOT)
 sys.path.insert(0, os.path.join(REPO, "hurosiki", "tools"))
 sys.path.insert(0, os.path.join(REPO, "hiroshima", "tools"))
+sys.path.insert(0, os.path.join(REPO, "tools"))
 from kn5_reader import Reader  # noqa: E402
 from kn5_writer import Material, Node, write_kn5  # noqa: E402
 from build_track import write_ai  # noqa: E402  （広島コースと同じ AI ラインの書き出し）
+import emc_line  # noqa: E402
+import kn5_surfaces  # noqa: E402
 
 AC_DIR = os.environ.get("AC_DIR", os.path.expanduser("~/.local/share/Steam/steamapps/common/assettocorsa"))
 
@@ -198,40 +201,26 @@ def left_of(fx, fz):
     return fz, -fx
 
 
-def reverse_line(pts, side, lap_m, smooth):
-    """元の AI ラインと左右の幅から、逆回りで左へ寄せた線を作る。1 周が lap_m になる寄せ量を二分法で探す。"""
-    n = len(pts)
-    lefts = []
-    for i in range(n):
-        a, b = pts[(i - 1) % n], pts[(i + 1) % n]
-        fx, fz = b[0] - a[0], b[2] - a[2]
-        l = math.hypot(fx, fz)
-        lefts.append(left_of(fx / l, fz / l))
-    centre = [(side[i][0] - side[i][1]) / 2 for i in range(n)]   # 中心線の横位置（元の走行方向の左が正）
-    half = [(side[i][0] + side[i][1]) / 2 for i in range(n)]
+def avoid_points(p):
+    """踏まない路面（縁石など）の物理メッシュを、0.3 m 間隔の点にしたもの（N×3）。"""
+    ln = p["line"]
+    tris = kn5_surfaces.triangles([os.path.join(source_dir(p), f) for f in ln["avoid_kn5"]], ln["avoid_surfaces"])
+    if not tris:
+        sys.exit("踏まない路面（%s）のメッシュが見つかりません" % ", ".join(ln["avoid_surfaces"]))
+    return emc_line.sample_triangles([t for _, t in tris])
 
-    def build(frac):
-        # 逆回りの左 = 元の走行方向の右。中心線から半幅 × frac だけ寄せる
-        off = [centre[i] - frac * half[i] for i in range(n)]
-        raw = [(pts[i][0] + lefts[i][0] * off[i], pts[i][1], pts[i][2] + lefts[i][1] * off[i]) for i in range(n)]
-        sm = []
-        for i in range(n):
-            ks = [raw[(i + k) % n] for k in range(-smooth, smooth + 1)]
-            sm.append(tuple(sum(q[a] for q in ks) / len(ks) for a in range(3)))
-        # 逆回りで見た左の余裕 = 元の右の幅 + 寄せ量、右の余裕 = 元の左の幅 − 寄せ量
-        left = [side[i][1] + off[i] for i in range(n)]
-        right = [side[i][0] - off[i] for i in range(n)]
-        return Line(sm[::-1], left[::-1], right[::-1])
 
-    lo, hi = -0.5, 0.9
-    for _ in range(50):
-        mid = (lo + hi) / 2
-        if build(mid).length > lap_m:
-            lo = mid
-        else:
-            hi = mid
-    frac = (lo + hi) / 2
-    return build(frac), frac
+def reverse_line(p, pts, side):
+    """元の AI ラインと左右の幅を逆回りにし、その中で燃費の良い走行ライン（縁石を踏まない）を求める。
+
+    逆回りで見た左の幅 = 元の右の幅。縁石（avoid_surfaces）の物理メッシュから、車体の半分 ＋ 余裕だけ離す。
+    """
+    ln = p["line"]
+    avoid = avoid_points(p)
+    rp = pts[::-1]
+    rs = side[::-1]
+    out, lw, rw = emc_line.optimize(rp, [r for _, r in rs], [l for l, _ in rs], ln["half_width_m"], step=ln["opt_step_m"], avoid=avoid)
+    return Line(out, lw, rw), avoid
 
 
 def gate_station(line, a, b):
@@ -411,11 +400,11 @@ def main():
     for d in ("ai", "data", "ui"):
         os.makedirs(os.path.join(out, d))
 
-    # AI ライン: 中心線を逆回りで左へ寄せ、1 周を公式の周長に合わせる。0 m はコントロールライン
+    # AI ライン: 逆回りで燃費の良い走行ライン（縁石は踏まない）。0 m はコントロールライン
     old_pts, side = read_ai(os.path.join(lay, "ai", "fast_lane.ai"))
     if not side:
         sys.exit("元の AI ラインにコース幅の記録がありません")
-    rough, frac = reverse_line(old_pts, side, p["event"]["official_lap_m"], p["line"]["smooth_pts"])
+    rough, _ = reverse_line(p, old_pts, side)
     dm = read_dummies(os.path.join(src, p["source"]["layout_kn5"]))
     gate_xz = []
     for k in range(10):
@@ -459,19 +448,14 @@ def main():
 
     # 結果
     ys = [q[1] for q in line.pts]
-    radius = []
-    for i in range(line.n):
-        a, b, c = line.pts[i - 3], line.pts[i], line.pts[(i + 3) % line.n]
-        cross = (b[0] - a[0]) * (c[2] - b[2]) - (b[2] - a[2]) * (c[0] - b[0])
-        la, lb, lc = math.dist(a, b), math.dist(b, c), math.dist(a, c)
-        radius.append(la * lb * lc / (2 * abs(cross)) if abs(cross) > 1e-6 else 1e9)
+    dist, turn, rmin = emc_line.cost(line.pts)
+    od, ot, _ = emc_line.cost(old_pts)
     print("コースを生成しました: %s" % out)
-    print("  AI ライン 1 周 %.1f m（公式 %.3f m）: 中心線から左へ半幅の %.0f%%（平均 %.2f m）寄せた線" % (
-        line.length, p["event"]["official_lap_m"], frac * 100,
-        sum(frac * (l + r) / 2 for l, r in zip(line.left, line.right)) / line.n))
+    print("  AI ライン 1 周 %.1f m（元の AI ライン %.1f m、公式 %.3f m）、旋回抵抗の距離換算 %.1f m（元 %.1f m）" % (
+        line.length, od, p["event"]["official_lap_m"], turn, ot))
     print("  ゴール 0 m（コントロールライン）/ スタート %d m / 計時ライン %s" % (
         p["positions"]["start_m"], ", ".join("%.0f m" % (g[2] - line.length if g[2] > line.length / 2 else g[2]) for g in gates)))
-    print("  標高差 %.2f m / 最小半径 %.0f m / カメラ %d 台" % (max(ys) - min(ys), min(radius), ncam))
+    print("  標高差 %.2f m / 最小半径 %.0f m / カメラ %d 台" % (max(ys) - min(ys), rmin, ncam))
 
 
 if __name__ == "__main__":

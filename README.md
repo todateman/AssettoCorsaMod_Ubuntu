@@ -479,6 +479,21 @@ cd ~/AssettoCorsaMod_Ubuntu/motegi
 
 Content Manager でコース **Motegi West Course - Reverse (Eco Mileage)** を選んで走行する。スタート・ゴールの位置の根拠、走行支援の設定、MOD の利用条件は [motegi/README.md](motegi/README.md) を参照。
 
+## Step 15: ホンダエコマイレッジチャレンジ 鈴鹿 東コース
+
+Step 7 の鈴鹿 MOD（`rt_suzuka`）の東コースに、大会と同じスタート（ピットレーンの中）・ゴール・燃費の良い走行ラインを付けたコース（`emc_suzuka_east`）を作る。MOD のファイルは変更しない。
+
+```bash
+cd ~/AssettoCorsaMod_Ubuntu/suzuka
+./install.sh
+```
+
+Content Manager でコース **Suzuka East Course (Eco Mileage)** を選んで走行する。スタート・ゴールの位置の根拠、走行ライン、走行支援の設定、MOD の利用条件は [suzuka/README.md](suzuka/README.md) を参照。
+
+もてぎ（Step 14）と鈴鹿の走行ライン（AI ライン）は、どちらも `tools/emc_line.py` で求める。縁石を踏まず、「1 周の距離 ＋ 旋回の抵抗」が最小になるラインで、公式の周長には合わせない。
+
+規定周回数の確認走行を録画し、走行支援の表示を重ねた動画（全編・短縮版）を作って YouTube（限定公開）と OneDrive に送る手順は [docs/upload_videos.md](docs/upload_videos.md) を参照。認証情報と共有リンクはリポジトリに入れない。
+
 ---
 
 ## UCM 2016 EMC MOD 適用済みパラメータ一覧
