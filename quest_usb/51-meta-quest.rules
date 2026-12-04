@@ -1,0 +1,6 @@
+# Meta Quest（USB のベンダー ID 2833 = Oculus VR）を、一般ユーザーの adb から使えるようにする。
+# Ubuntu の android-sdk-platform-tools-common に入っている 51-android.rules には Quest が載っていないため、
+# これが無いと adb devices に「no permissions」と出て、WiVRn の USB 接続ができない。
+#
+# 入れ方: ./connect.sh --install-udev（/etc/udev/rules.d/ にコピーして読み込み直す）
+SUBSYSTEM=="usb", ATTR{idVendor}=="2833", MODE="0660", GROUP="plugdev", TAG+="uaccess"
