@@ -12,6 +12,8 @@ hurosiki/build/
 hiroshima/build/
 # もてぎ 西コース・逆走の生成物（導入済みのコース MOD から作る。MOD の設定の写しを含むので配布しない）
 motegi/build/
+# 鈴鹿 東コースの生成物（同上）
+suzuka/build/
 hiroshima/data/cache/
 # 標高の元データ（国土地理院）。tools/fetch_terrain.py で取得する
 hiroshima/data/dem1a.json.gz

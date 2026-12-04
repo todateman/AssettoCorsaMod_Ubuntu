@@ -504,7 +504,7 @@
         ]
       },
       {
-        "_comment": "Honda エコマイレッジチャレンジ もてぎ 西コース・逆走（motegi/ のコース）。位置 0 はゴール（コントロールライン）、start_m はスタートライン。SOUTH は南端の下りの手前（下りでは加速しない）、S は S 字の頂上。on/off と頂上の目標速度は、3 車両とも制限時間に約 1 分の余裕が残る組（机上走行で 56〜90 秒）",
+        "_comment": "Honda エコマイレッジチャレンジ もてぎ 西コース・逆走（motegi/ のコース）。位置 0 はゴール（コントロールライン）、start_m はスタートライン。SOUTH は南端の下りの手前（下りでは加速しない）、S は S 字の頂上。on/off と頂上の目標速度は AC で 10 周を確かめた組（余裕 122 秒）。机上走行では余裕 124 / 34 / 122 秒（Motegi 2026 / Suzuka dry / Rain）。21/31 km/h は机上では 3 車両とも 90 秒以上だが、走行抵抗と加速の遅れの誤差で Motegi 2026 が制限を超えることがあるので使わない。S の頂上のあとは、下りが終わって惰行で速度を保てなくなる位置まで加速しない（coast_after: slope）",
         "track": "emc_motegi_west",
         "layout": "",
         "laps": 10,
@@ -516,7 +516,23 @@
         "accel_lag_s": 0.5,
         "crests": [
           {"name": "SOUTH", "search_m": [240, 320], "zone_before_m": 120, "target_kmh": 21, "coast_after": "dip"},
-          {"name": "S", "search_m": [530, 600], "zone_before_m": 110, "target_kmh": 12, "coast_after": "dip"}
+          {"name": "S", "search_m": [530, 600], "zone_before_m": 110, "target_kmh": 12, "coast_after": "slope"}
+        ]
+      },
+      {
+        "_comment": "Honda エコマイレッジチャレンジ 鈴鹿大会 東コース（suzuka/ のコース）。位置 0 はゴール（最終コーナーの出口）、start_m はスタート（ピットレーン、ゴールの 328 m 先）。頂上の考え方は rt_suzuka（走行戦略書）と同じで、位置は燃費の良い走行ライン（AI ライン）上の距離。on/off と頂上の目標速度は suzuka/tools/optimize_strategy.py で選んだ値（加速 15 km/h 以上・頂上 10 km/h 以上の範囲で、燃料 ＋ 始動コストが最小に近く、始動が少ない組。高低差が大きいので、規定時間は制約にならない）",
+        "track": "emc_suzuka_east",
+        "layout": "",
+        "laps": 8,
+        "start_m": 328,
+        "goal_m": 0,
+        "on_kmh": 15,
+        "off_kmh": 27,
+        "time_limit": {"_comment": "競技規則の規定時間 42:16.70（17,616 m、平均 25 km/h）。公式距離はスタートとゴールの間隔を含むので補正しない", "official_s": 2536.7, "official_gap_m": null, "average_kmh": 25},
+        "accel_lag_s": 0.5,
+        "crests": [
+          {"name": "S", "search_m": [1690, 1840], "zone_before_m": 233, "target_kmh": 10, "coast_after": "dip"},
+          {"name": "DUNLOP", "search_m": [2060, 2186], "zone_before_m": 136, "target_kmh": 10, "coast_after": "bottom"}
         ]
       }
     ]

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """生成した emc_motegi_west を検査する（AC 不要）。
 
-- AI ラインが閉じていて、反時計回りで、1 周が公式の周長に近いこと
+- AI ラインが閉じていて、反時計回りで、1 周が元の AI ラインの長さに近いこと（公式の周長には合わせない）
+- AI ラインがコースの中にあり、縁石（params.json の avoid_surfaces）を踏まないこと
 - 0 m がコントロールライン（元のレイアウトの AC_TIME_0）上にあること
 - 発進位置・ピット・計時ラインのダミーが、逆向き（元の発進位置と反対向き）でコースの中にあること
 - models.ini が参照する kn5 が元のコース MOD にあり、先頭がこのレイアウトの kn5 であること
@@ -11,6 +12,8 @@
 import math
 import os
 import sys
+
+import numpy as np
 
 from PIL import Image, ImageDraw
 
@@ -33,32 +36,45 @@ def main():
     lay = os.path.join(src, p["source"]["layout"])
     pts, side = B.read_ai(os.path.join(out, "ai", "fast_lane.ai"))
     line = B.Line(pts, [s[0] for s in side], [s[1] for s in side])
-    old_pts, _ = B.read_ai(os.path.join(lay, "ai", "fast_lane.ai"))
-    old = B.Line(old_pts, [0.0] * len(old_pts), [0.0] * len(old_pts))
+    old_pts, old_side = B.read_ai(os.path.join(lay, "ai", "fast_lane.ai"))
+    old = B.Line(old_pts, [s[0] for s in old_side], [s[1] for s in old_side])
     ev, pos = p["event"], p["positions"]
     print("AI ライン")
     gap = math.hypot(pts[-1][0] - pts[0][0], pts[-1][2] - pts[0][2])
     check(gap < 3.0, "閉じている（終点と始点の間 %.2f m）" % gap)
     steps = [math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][2] - pts[i][2]) for i in range(len(pts) - 1)]
     check(max(steps) < 1.5 and min(steps) > 0.5, "点の間隔 %.2f〜%.2f m" % (min(steps), max(steps)))
-    err = (line.length - ev["official_lap_m"]) / ev["official_lap_m"]
-    check(abs(err) < 0.002, "1 周 %.1f m（公式 %.3f m、差 %+.2f%%）" % (line.length, ev["official_lap_m"], err * 100))
+    check(0.95 < line.length / old.length < 1.01, "1 周 %.1f m（元の AI ライン %.1f m、公式 %.1f m）" % (
+        line.length, old.length, ev["official_lap_m"]))
     # 北を上にした地図（東, 北）で面積が正なら反時計回り
     area = sum(pts[i][0] * -pts[(i + 1) % len(pts)][2] - pts[(i + 1) % len(pts)][0] * -pts[i][2] for i in range(len(pts))) / 2
     oarea = sum(old_pts[i][0] * -old_pts[(i + 1) % len(old_pts)][2] - old_pts[(i + 1) % len(old_pts)][0] * -old_pts[i][2]
                 for i in range(len(old_pts))) / 2
     check(area > 0 > oarea, "反時計回り（元のレイアウトは時計回り）")
-    # 元のラインと同じ場所を、逆向きに走っていること
-    worst, against = 0.0, 0
+    # 元の AI ラインとコース幅の記録から、ラインがコースの中（端から車体の半分 ＋ 余裕）にあり、逆向きに走っていること
+    half = p["line"]["half_width_m"]
+    worst, against = 1e9, 0
     for k in range(0, line.n, 10):
         x, _, z, _, _ = line.at(k)
         so = old.project(x, z)
-        ox, _, oz, _, _ = old.at(so)
-        worst = max(worst, math.hypot(x - ox, z - oz))
+        ox, _, oz, ol, orr = old.at(so)
         f, g = line.heading(k), old.heading(so)
+        lx, lz = B.left_of(*g)
+        lat = (x - ox) * lx + (z - oz) * lz
+        worst = min(worst, ol - lat, orr + lat)
         against += f[0] * g[0] + f[1] * g[1] < -0.8
-    check(worst < 12.0, "元の AI ラインからの横ずれ 最大 %.1f m（コースの中）" % worst)
+    check(worst > half - 0.05, "コースの端までの最小の余裕 %.2f m（車体の半分 ＋ 余裕 = %.2f m）" % (worst, half))
     check(against == len(range(0, line.n, 10)), "全周で元の走行方向と逆向き（%d / %d 点）" % (against, len(range(0, line.n, 10))))
+    # 縁石（踏まない路面）までの距離。高さの差が 2.5 m 以内の点だけを見る
+    kerb = B.avoid_points(p)
+    near = 1e9
+    for k in range(0, len(pts), 40):
+        q = np.asarray(pts[k:k + 40])
+        d2 = (q[:, None, 0] - kerb[None, :, 0]) ** 2 + (q[:, None, 2] - kerb[None, :, 2]) ** 2
+        d2[np.abs(q[:, None, 1] - kerb[None, :, 1]) > 2.5] = np.inf
+        near = min(near, float(np.sqrt(d2.min())))
+    check(near > half - 0.15, "%s を踏まない（ラインから最も近い点まで %.2f m、車体の半分 0.32 m）" % (
+        "・".join(p["line"]["avoid_surfaces"]), near))
     lw, rw = min(line.left), min(line.right)
     check(lw > 0.3 and rw > 0.3, "左右の余裕（最小 左 %.1f m / 右 %.1f m）" % (lw, rw))
 

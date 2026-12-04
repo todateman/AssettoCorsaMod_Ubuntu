@@ -14,12 +14,19 @@
     "official_distance_m": 14741.61,
     "official_limit_s": 2122.792,
     "min_average_kmh": 25,
-    "_comment_desk": "desk_to_drive は、AC の実走の平均速度 ÷ 机上走行の平均速度（2026-12-04、HUROSIKI Motegi 2026 で 2 周の自動運転。408.9 秒 / 机上 404.5 秒）",
-    "desk_to_drive": 0.990
+    "_comment_desk": "desk_to_drive は、AC の実走の平均速度 ÷ 机上走行の平均速度（2026-12-05、燃費の良い走行ライン（縁石を踏まない）で HUROSIKI Motegi 2026 の 10 周の自動運転。2,000.4 秒 / 机上 1,939.2 秒。南端の手前で加速を始める位置が周ごとに頂上の区間の手前・中と入れ替わり、机上より遅い周がある。以前のライン（公式の周長に合わせたもの）では 0.990）",
+    "desk_to_drive": 0.97
   },
   "line": {
-    "_comment": "AI ライン（周回距離の基準）。元のレイアウトの AI ラインに記録された左右のコース幅から中心線を作り、逆回りで左へ寄せて 1 周を公式の周長に合わせる（規則書『低速で走行する車両は左側走行』）。smooth_pts は中心線をならす前後の点数、step_m は点の間隔",
-    "smooth_pts": 3,
+    "_comment": "AI ライン（周回距離の基準）。周長は公式の値に合わせず、車載映像のライン取り（コーナーは内側に寄せ、コーナーの間はまっすぐつなぐ）を、『1 周の距離 ＋ 旋回抵抗を距離に換算したもの』の最小化で求める（tools/emc_line.py）。縁石（CURB）はパンクやスピンの危険があるので踏まない: avoid_kn5 の物理メッシュのうち avoid_surfaces の路面から、車体の半分 ＋ 余裕だけ離す。half_width_m は車体の半分（0.32 m）＋ コースの端・縁石との余裕 0.4 m。opt_step_m は最適化する点の間隔、step_m は AI ラインの点の間隔",
+    "avoid_kn5": [
+      "tochigi_racing_ring.kn5"
+    ],
+    "avoid_surfaces": [
+      "CURB"
+    ],
+    "half_width_m": 0.72,
+    "opt_step_m": 2.0,
     "step_m": 1.0
   },
   "positions": {
