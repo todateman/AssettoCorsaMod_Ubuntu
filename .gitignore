@@ -23,3 +23,4 @@ xrizer/bin/linux64/vrclient.so
 __pycache__/
 # hid-tmff2 のソース（t248/install_ffb_driver.sh で取得する）
 t248/build/
+hurosiki/print/
