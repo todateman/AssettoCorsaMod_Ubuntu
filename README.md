@@ -149,23 +149,16 @@ ln -s "Content Manager Safe.exe" "$AC_DIR/AssettoCorsa.exe"
 6. 起動前に自動復元するラッパースクリプトを作成
 
 ```bash
-cat > ~/.local/bin/ac_launch.sh << 'EOF'
-#!/bin/bash
-AC_DIR="$HOME/.local/share/Steam/steamapps/common/assettocorsa"
-CM_SRC="$HOME/AssettoCorsaMod_Ubuntu/Content Manager.exe"
-CM_DST="$AC_DIR/Content Manager Safe.exe"
-
-[ -f "$CM_DST" ] || cp "$CM_SRC" "$CM_DST"
-
-if [ ! -L "$AC_DIR/AssettoCorsa.exe" ]; then
-    mv "$AC_DIR/AssettoCorsa.exe" "$AC_DIR/AssettoCorsa.exe.bak" 2>/dev/null || true
-    ln -sf "Content Manager Safe.exe" "$AC_DIR/AssettoCorsa.exe"
-fi
-
-exec "$@"
-EOF
+mkdir -p ~/.local/bin
+cp ~/AssettoCorsaMod_Ubuntu/ac_launch.sh ~/.local/bin/ac_launch.sh
 chmod +x ~/.local/bin/ac_launch.sh
 ```
+
+`ac_launch.sh` は起動のたびに次のことをしてから Content Manager を起動する。
+
+- `AssettoCorsa.exe` のシンボリックリンクと `Content Manager Safe.exe` を復元する
+- `video.ini` の表示モードを通常（`[CAMERA] MODE=DEFAULT`）に戻す。VR で遊んだ後は `MODE=OPENVR` が残り、そのままだと AC が VR の初期化で止まって走行画面に進まないため
+- CSP の起動エラー対策の環境変数を付ける（トラブルシューティングの「起動時に「Custom Shaders Patch … Failed to patch Assetto Corsa」のウィンドウが出る」を参照）
 
 7. Steam の起動オプションに以下を設定：
 
@@ -719,7 +712,7 @@ VR でプレイする時だけ、Steam の起動オプションを通常用か�
 ### Step VR-3: Content Manager で VR レンダリングモードを設定
 
 1. Content Manager → **Settings** → **Assetto Corsa** → **Video**
-2. **Rendering Mode** を **OpenVR** に設定
+2. **Rendering Mode** を **OpenVR** に設定（`ac_launch_vr.sh` が起動のたびに `video.ini` を `[CAMERA] MODE=OPENVR` に書き換えるので、通常は手で切り替えなくてよい。`ac_launch.sh` は逆に `DEFAULT` へ戻す）
    > xrizer は OpenVR API をフックする仕組みのため、「Oculus Rift」ではなく「OpenVR」を選ぶ（Oculus Rift モードは Windows 版 Oculus Runtime 直結でLinuxでは機能しない）。
 
 CSP の VR Tweaks（推奨設定）：
@@ -932,6 +925,14 @@ Steam の起動オプションを `~/.local/bin/ac_launch_t248.sh %command%` に
 rm -rf ~/.steam/steam/steamapps/compatdata/244210/pfx
 # → Steamから再度起動して初期化させる
 ```
+
+### VR を使わずに起動すると、読み込みの途中で数分止まる
+
+WiVRn のサーバーが動いたまま Quest がつながっていないと、PipeWire に Quest 用の音声出力（`wivrn.sink`）が応答しないまま残る。AC の音声エンジン（FMOD）は起動時に全ての音声出力を調べるので、ここで数分（実測で約 3 分 40 秒）止まる。`log.txt` が `[SETTINGS] MAX_CHANNELS: 256` で、`custom_shaders_patch.log` が `Created font wrapper` で止まっていれば、この状態。
+
+- VR を使わないときは、WiVRn のダッシュボードを閉じ、`pactl list short sinks` に `wivrn.sink` が無いことを確かめてから起動する
+- デスクトップのセッションが切れると、ダッシュボードが閉じても `wivrn-server` だけが残ることがある（2026-12 に実際に起きた）。その場合は `pkill wivrn-server` で終了させる
+- `ac_launch.sh` は、起動時に `wivrn.sink` が残っていればデスクトップ通知で知らせる
 
 ### 起動時に「Custom Shaders Patch … Failed to patch Assetto Corsa」のウィンドウが出る
 

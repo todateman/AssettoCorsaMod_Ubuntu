@@ -25,6 +25,13 @@ fi
 # CSP を使わずに起動したいときは、次の行を export WINEDLLOVERRIDES="dwrite=b" PROTONFIXES_DISABLE=1 に置き換える。
 export WINE_DBGHELP_OLD_PDB=1
 
+# --- 表示モードを VR（OpenVR）にする ---
+# ac_launch.sh / ac_launch_t248.sh は起動時に通常の表示（DEFAULT）へ戻すので、VR のときはここで切り替える。
+CFG_DIR="$HOME/.local/share/Steam/steamapps/compatdata/244210/pfx/drive_c/users/steamuser/Documents/Assetto Corsa/cfg"
+if [ -f "$CFG_DIR/video.ini" ]; then
+    python3 -I "$HOME/AssettoCorsaMod_Ubuntu/tools/ac_ini.py" set "$CFG_DIR/video.ini" CAMERA.MODE=OPENVR
+fi
+
 # --- VR (WiVRn 経由 Meta Quest 3S) ---
 # AC は OpenVR API しかネイティブ対応していないため、xrizer（WiVRn公式同梱の
 # OpenVR互換レイヤー）で OpenVR 呼び出しを WiVRn の OpenXR ランタイムへブリッジする。
