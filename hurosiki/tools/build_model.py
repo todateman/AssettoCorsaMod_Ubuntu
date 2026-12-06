@@ -310,6 +310,9 @@ def write_collider(car_dir, lo, hi):
     return (tuple((lo[k] + hi[k]) / 2 for k in range(3)), tuple(hi[k] - lo[k] for k in range(3)))
 
 
+LOGO_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logo.png")
+
+
 def write_skin_and_ui(car_dir, skin_name, preview, colour, stripe):
     """影画像・スキンフォルダ（プレビューとリバリー色）・バッジを書き出す。戻り値: スキンフォルダ。"""
     shadow_image((512, 512), 28).save(os.path.join(car_dir, "body_shadow.png"))
@@ -323,10 +326,15 @@ def write_skin_and_ui(car_dir, skin_name, preview, colour, stripe):
     ImageDraw.Draw(livery).rectangle([0, 26, 64, 38], fill=stripe + (255,))
     livery.save(os.path.join(skin_dir, "livery.png"))
 
-    badge = Image.new("RGB", (128, 128), (0, 90, 200))
-    bd = ImageDraw.Draw(badge)
-    bd.text((14, 34), "EMC", font=_font(44), fill=(255, 255, 255))
-    bd.text((12, 86), "HUROSIKI", font=_font(18), fill=(255, 255, 255))
+    # ブランドのバッジ（ui/badge.png。AC の車選択に出る）と車フォルダ直下の logo.png。
+    # hurosiki/logo.png があればそれを使い、無ければ文字入りの青いバッジで代用する
+    if os.path.exists(LOGO_PATH):
+        badge = Image.open(LOGO_PATH).convert("RGB")
+    else:
+        badge = Image.new("RGB", (128, 128), (0, 90, 200))
+        bd = ImageDraw.Draw(badge)
+        bd.text((14, 34), "EMC", font=_font(44), fill=(255, 255, 255))
+        bd.text((12, 86), "HUROSIKI", font=_font(18), fill=(255, 255, 255))
     os.makedirs(os.path.join(car_dir, "ui"), exist_ok=True)
     badge.save(os.path.join(car_dir, "ui", "badge.png"))
     badge.save(os.path.join(car_dir, "logo.png"))
