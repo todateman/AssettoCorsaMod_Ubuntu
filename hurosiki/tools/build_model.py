@@ -559,6 +559,26 @@ def _load_part(name):
     return pos, nrm, uv, d["f"], str(d["mat"])
 
 
+WINDSCREEN_MIN_AHEAD = 0.32  # 視点よりこれだけ前（m）にあるガラスをフロントガラスとみなす
+
+
+def _windscreen_tris(glass, eyes):
+    """キャノピーのうち、フロントガラスにする三角形（車内側を向いた前の面）の真偽配列。
+
+    ガラスは外向きと内向きの面が重なった 2 層。CSP は ksWindscreen のメッシュに雨の水滴を描くので、
+    車内から見える内向きの面だけを選ぶ（外向きの面まで含めると水滴が 2 重に描かれる）。
+    """
+    import numpy as np
+    pos, nrm, _, tri, _ = glass
+    tri = np.asarray(tri)
+    centre = pos[tri].mean(1)
+    normal = nrm[tri].mean(1)
+    to_face = centre - np.asarray(eyes)
+    inward = (to_face * normal).sum(1) < 0
+    ahead = centre[:, 2] > eyes[2] + WINDSCREEN_MIN_AHEAD
+    return inward & ahead
+
+
 def scan_preview(size=(1022, 575)):
     """プレビュー画像: scan_model.py が描いた画像があればそれを、無ければ外板テクスチャを縮めたもの。"""
     path = os.path.join(SCAN_DIR, "preview.jpg")
@@ -606,6 +626,11 @@ def build_scan(car_dir, car_id, spec, radius, tyre_width, rear_track):
              scan_png("carbon.png"), "hurosiki_carbon.png")
     material("glass", "ksPerPixel", dict(base, ksAmbient=0.3, ksDiffuse=0.2, ksSpecular=0.8, ksSpecularEXP=120),
              scan_png("glass.png"), "hurosiki_glass.png", alpha_blend=True)
+    # 前のガラスの車内側: CSP の Rain FX は ksWindscreen のメッシュをフロントガラスとして扱い、水滴を描く。
+    # Kunos の車（abarth500 の INT_Vetro）と同じく、車内から見える面だけをこのシェーダーにする
+    material("windscreen", "ksWindscreen",
+             dict(base, ksAmbient=0.45, ksDiffuse=0.45, ksSpecular=1.0, ksSpecularEXP=10, ksAlphaRef=0.5),
+             scan_png("glass.png"), "hurosiki_glass.png", alpha_blend=True)
     material("cockpit", "ksPerPixel", dict(base, ksSpecular=0.05),
              scan_png("cockpit.png"), "hurosiki_cockpit.png")
     material("tyre", "ksPerPixel", dict(base, ksAmbient=0.3, ksDiffuse=0.35, ksSpecular=0.05),
@@ -622,12 +647,18 @@ def build_scan(car_dir, car_id, spec, radius, tyre_width, rear_track):
     material("shoes", "ksPerPixel", dict(base, ksAmbient=0.3, ksDiffuse=0.4, ksSpecular=0.15, ksSpecularEXP=30),
              _solid_png(SHOE_COLOUR), "hurosiki_shoes.png")
 
-    def meshes(part):
-        pos, nrm, uv, tri, mat = _load_part(part)
+    def meshes(part, data=None, name=None):
+        pos, nrm, uv, tri, mat = data if data is not None else _load_part(part)
+        if data is not None:
+            # 三角形の一部だけを渡されたときは、使う頂点だけに詰める（余分な頂点で細かく分割されないように）
+            import numpy as np
+            used, tri = np.unique(tri, return_inverse=True)
+            tri = tri.reshape(-1, 3)
+            pos, nrm, uv = pos[used], nrm[used], uv[used]
         out = []
         for i, (p, n, t, f) in enumerate(split_arrays(pos, nrm, uv, tri)):
-            m = ArrayMesh("%s_%d" % (part, i), mats[mat], p, n, t, f)
-            if mat == "glass":
+            m = ArrayMesh("%s_%d" % (name or part, i), mats[mat], p, n, t, f)
+            if mat in ("glass", "windscreen"):
                 m.transparent = True
                 m.cast_shadows = False
             if part == "cockpit":
@@ -641,7 +672,13 @@ def build_scan(car_dir, car_id, spec, radius, tyre_width, rear_track):
     for part in ("skin_inner", "skin_rim"):
         body.children += meshes(part)[0]
     body.children += skin
-    body.children += meshes("glass")[0]
+    ex, ey, ez = DRIVER_EYE
+    eyes = (ey, ez, ex)
+    glass = _load_part("glass")
+    front = _windscreen_tris(glass, eyes)
+    g_pos, g_nrm, g_uv, g_tri, _ = glass
+    body.children += meshes("glass", (g_pos, g_nrm, g_uv, g_tri[~front], "glass"))[0]
+    body.children += meshes("glass", (g_pos, g_nrm, g_uv, g_tri[front], "windscreen"), "windscreen")[0]
 
     wheels = {
         "LF": (half_track, half_wb, 0.0, True),
@@ -657,9 +694,7 @@ def build_scan(car_dir, car_id, spec, radius, tyre_width, rear_track):
         root.add(Node("SUSP_" + key, (x, radius, z)))
 
     # 車内の物は車内視点（COCKPIT_HR）だけに置く。外からは窓越しに暗く見えるだけなので省く
-    # 車両座標 (+X 前, +Y 左, +Z 上) → AC (X=左, Y=上, Z=前)。DRIVEREYES はモデルの座標のまま
-    ex, ey, ez = DRIVER_EYE
-    eyes = (ey, ez, ex)
+    # 車両座標 (+X 前, +Y 左, +Z 上) → AC (X=左, Y=上, Z=前)。DRIVEREYES はモデルの座標のまま（eyes は上で計算済み）
     cockpit = (0.0, 0.30, -0.10)
     hr = root.add(Node("COCKPIT_HR", cockpit, [Node("STEER_HR", (0.0, 0.05, 0.25))]))
     cock_meshes = meshes("cockpit")[0]
