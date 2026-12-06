@@ -1,9 +1,11 @@
 # Assetto Corsa で燃費競技車（エコマイレッジ／Shell Eco-marathon プロトタイプ型）を扱う方法 — 調査まとめ
 
+> この調査の結論どおり、車両は自作した。HUROSIKI の仕様書と実走ログから生成した専用車両は [hurosiki/README.md](../hurosiki/README.md) を参照。
+
 ## TL;DR（結論3点）
 
 - **完全一致するMODは存在しない。** Shell Eco-marathon Prototype 型やホンダエコマイレッジ型の「カウル付き1人乗り超軽量プロトタイプ」を再現したAssetto Corsa（無印）用MODは、RaceDepartment/OverTake.gg、AssettoLand、AssettoWorld、ac.totsugeki.com、GitHub、YouTube、日本語コミュニティ（みんカラ・note・X）のいずれにも見当たらなかった。  
-  最も近い実在MODは Gary Paterson（garyjpaterson）製の電動FSAEカー「Formula Student UCM 2016」（無料、ニュージーランド・カンタベリー大学 University of Canterbury Motorsport の実車データを元にしたAWD電動4モーター単座、エネルギー消費システム付き）である。
+  近いのは、1人乗りの超軽量・低出力車（原付スクーター、キックスクーター、kei car など）のMODにとどまる。
 - **推奨ルートは「ゼロから自作」。** 燃費競技車は超低出力・超軽量・低抵抗という極端な物理を持つため、既存車のチューニングでは形状（細長いカウル・極小タイヤ）が再現できない。  
   幸いAC車両MODは「タイヤすら無くても走る」ほど自由度が高く、3Dモデルさえ用意できれば data フォルダの ini 編集で物理は容易に表現できる。組み込みエンジニアであるユーザーには現実的な選択肢。
 - **まず代用として Car Tuner で疑似体験 →本命は自作。** 「Assetto Corsa Car Tuner」（Victor_ 製 v1.52、RaceDepartment配布）や Content Manager + KsEditor を使い、軽量小型車（kei car やモペット系MOD）のpower.lut・車重・aero.iniのCD_GAINを書き換えれば挙動の感覚は短時間で得られる。  
@@ -19,14 +21,11 @@
 
 **最も近い実在MOD（代替候補）：**
 
-1. **Formula Student UCM 2016**（作者: Gary Paterson / garyjpaterson、無料）— カンタベリー大学 University of Canterbury Motorsport（ucmotorsport.com）の実車データを元にしたAWD電動4モーター単座FSAEカー。  
-   OverTake公式ページのタグは "awd electric formula student fsae gary paterson open wheel single seater ucm"、製作者談「The energy system serves 4 motors perfectly」。エネルギー消費システムを持ち、狭い駐車場サイズのコース向け。  
-   URL: `https://www.overtake.gg/downloads/formula-student-ucm-2016.19272/` および `https://assettocorsamods.net/resources/formula-student-ucm-2016.122/`。OverTakeアカウント（無料）が必要。
-2. **Piaggio ZIP SP**（作者: GA Modding、無料）— 1人乗り原付スクーター。  
+1. **Piaggio ZIP SP**（作者: GA Modding、無料）— 1人乗り原付スクーター。  
    MediaFire: `https://www.mediafire.com/file/wn5x71obo3zc5ob/Piaggio+ZIP+v1.0.zip/file`。
-3. **Kick Scooter**（作者: takeyoh、無料、フォルダ名 `tky_kick_scooter`）— エンジン無し・脚で蹴って進む1人乗り。  
+2. **Kick Scooter**（作者: takeyoh、無料、フォルダ名 `tky_kick_scooter`）— エンジン無し・脚で蹴って進む1人乗り。  
    sharemods: `https://sharemods.com/hcer6q8hclhr/kick_scooter.7z.html`、紹介動画 `https://www.youtube.com/watch?v=YVPRkn1ZjcU`。
-4. kei car各種（Suzuki Cappuccino 等、OverTakeの "kei car" タグ）、モペット系（Stable Moped: `https://www.overtake.gg/downloads/stable-moped.27272/`）。
+3. kei car各種（Suzuki Cappuccino 等、OverTakeの "kei car" タグ）、モペット系（Stable Moped: `https://www.overtake.gg/downloads/stable-moped.27272/`）。
 
 これらは「超軽量・1人乗り・低出力」という素性が燃費競技車に近く、ベース車両やパーツ流用元として有用。
 
@@ -107,7 +106,7 @@
 
 **注意点:** Car Tunerで作った改造車はオンラインでは弾かれる（各クライアントに同一改造が必要）。公式車両の改造データを再配布するのは規約違反（自己利用は可）。CSP 0.2.2以降で起動エラー報告あり。
 
-**ベース車両候補:** Suzuki Cappuccino（kei、軽量）、Piaggio ZIPやモペット系（超軽量・低出力）、Formula Student UCM 2016（電動・低出力・軽量で素性が最も近い）。
+**ベース車両候補:** Suzuki Cappuccino（kei、軽量）、Piaggio ZIPやモペット系（超軽量・低出力）。
 
 ## Details（詳細）
 
@@ -132,11 +131,11 @@ AC車両MODの自由度は極めて高く、takeyoh氏の実例（タイヤ無�
 ## Recommendations（推奨アクションと判断基準）
 
 **ステップ1（即日・低コスト）— Car Tunerで挙動を体験する。**
-Formula Student UCM 2016（無料）を導入し、Car Tunerまたは直接 ini 編集で車重・power.lut・CD_GAIN・ギア比を燃費競技車相当に振る。これで「超軽量・低出力・低抵抗車の運転感」を最短で得る。  
+軽量小型車のMOD（kei car やモペット系）を導入し、Car Tunerまたは直接 ini 編集で車重・power.lut・CD_GAIN・ギア比を燃費競技車相当に振る。これで「超軽量・低出力・低抵抗車の運転感」を最短で得る。  
 判断基準：見た目を問わず挙動だけ味わいたいならここで完了。
 
 **ステップ2（本命・中コスト）— 簡易形状で自作1台を成立させる。**
-細長いカウルの単純3Dモデル（押し出し＋削り出し、UV展開必須）をBlenderで作り、Formula KテンプレートまたはUCM 2016のdataフォルダを下敷きに ini を書き換え、KsEditorでkn5化。まず「走る箱」を成立させ、その後タイヤ径・ダミー位置・コリジョンを詰める。判断基準：KsEditorクラッシュ（UV未展開）やタイヤ位置ズレ（suspensions.ini の CG_LOCATION / BASEY）が出たら一つずつ潰す。
+細長いカウルの単純3Dモデル（押し出し＋削り出し、UV展開必須）をBlenderで作り、Formula Kテンプレートのdataフォルダを下敷きに ini を書き換え、KsEditorでkn5化。まず「走る箱」を成立させ、その後タイヤ径・ダミー位置・コリジョンを詰める。判断基準：KsEditorクラッシュ（UV未展開）やタイヤ位置ズレ（suspensions.ini の CG_LOCATION / BASEY）が出たら一つずつ潰す。
 
 **ステップ3（高再現・高コスト）— 物理を作り込む。**
 CSP extended-2を有効化し、engine.iniにTHERMAL_EFFICIENCY_LUTで実機のBSFCマップを移植、power.lutに実測トルク、tyres.iniに低転がり抵抗、aero.iniに実測CD（例 0.10）×前面積（例 0.35 m²）を入力。LOG_FUEL_FLOWでログを取り、実車のデータロギング結果と突き合わせる。ユーザーのカスタムEFI/データロギングの知見がそのまま活きる領域。
