@@ -34,8 +34,10 @@ fi
 
 if [ "${1:-}" = "--build" ] || [ ! -d "$HERE/build/$CAR_BASE" ]; then
     python3 "$HERE/tools/build_car.py"
-    AC_DIR="$AC_DIR" python3 "$HERE/tools/make_strategy.py"
 fi
+# 走行支援の設定は毎回作り直す（数秒で終わる。params.json にコースを足したときや、
+# コースの MOD を後から入れたときに、古い設定のまま配置されるのを防ぐ）
+AC_DIR="$AC_DIR" python3 "$HERE/tools/make_strategy.py" > /dev/null
 
 DONOR_DIR="$CARS_DST/$SOUND_DONOR"
 GUIDS="$(tr -d '\r' < "$AC_DIR/content/sfx/GUIDs.txt")"

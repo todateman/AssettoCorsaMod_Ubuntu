@@ -122,7 +122,7 @@ def build_variant(p, var):
     # そこで AC の「1L」を実際の 1ml とみなし、比重と消費量を換算する
     fuel_ml = int(assumed["fuel_ml"])
     kg_per_ml = 0.00074
-    eyes = (0.0, 0.40, -0.30)  # 寝そべり姿勢の頭の位置（モデル座標）
+    eyes = model.get("eyes", (0.0, 0.40, -0.30))  # 寝そべり姿勢の頭の位置（モデル座標）
     max_wheel = math.radians(assumed["max_wheel_angle_deg"])
     steer_arm = 0.08  # ナックルアーム長 [m]（suspensions.ini の WBTYRE_STEER と一致させる）
     files["car.ini"] = ini([
@@ -487,8 +487,8 @@ def build_variant(p, var):
     }
     with open(os.path.join(car_dir, "ui", "ui_car.json"), "w", encoding="utf-8") as f:
         json.dump(ui, f, ensure_ascii=False, indent=2)
-    with open(os.path.join(car_dir, "skins", "00_white", "ui_skin.json"), "w", encoding="utf-8") as f:
-        json.dump({"skinname": "White", "drivername": "", "country": "Japan", "team": "", "number": "0",
+    with open(os.path.join(car_dir, "skins", model["skin"], "ui_skin.json"), "w", encoding="utf-8") as f:
+        json.dump({"skinname": model["skin_name"], "drivername": "", "country": "Japan", "team": "", "number": "0",
                    "priority": 1}, f, ensure_ascii=False, indent=2)
 
     print("生成しました: %s（%s）" % (car_dir, var["note"]))

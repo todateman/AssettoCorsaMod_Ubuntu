@@ -113,10 +113,11 @@ def write_race(plan):
         blocks.append(b.rstrip("\r\n"))
     text = "\n\n".join(x for x in blocks if x.strip())
     open(os.path.join(CFG, "race.ini"), "w", encoding="utf-8").write(text + "\n")
+    skin = sorted(os.listdir(os.path.join(AC, "content/cars", plan["car"], "skins")))[0]  # 車両の最初のスキン
     edit("race.ini", {
         ("RACE", "TRACK"): plan.get("track", "emc_hiroshima"), ("RACE", "CONFIG_TRACK"): "", ("RACE", "MODEL"): plan["car"],
-        ("RACE", "CARS"): 1, ("RACE", "SKIN"): "00_white", ("RACE", "PENALTIES"): 0, ("RACE", "RACE_LAPS"): 0,
-        ("CAR_0", "MODEL"): "-", ("CAR_0", "SKIN"): "00_white", ("CAR_0", "SETUP"): "",
+        ("RACE", "CARS"): 1, ("RACE", "SKIN"): skin, ("RACE", "PENALTIES"): 0, ("RACE", "RACE_LAPS"): 0,
+        ("CAR_0", "MODEL"): "-", ("CAR_0", "SKIN"): skin, ("CAR_0", "SETUP"): "",
         ("CAR_0", "BALLAST"): 0, ("CAR_0", "RESTRICTOR"): 0,
         ("TEMPERATURE", "AMBIENT"): 25, ("TEMPERATURE", "ROAD"): 25, ("WEATHER", "NAME"): "3_clear",
         ("WIND", "SPEED_KMH_MIN"): 0, ("WIND", "SPEED_KMH_MAX"): 0,
@@ -245,7 +246,8 @@ def game_pids():
         if d.isdigit():
             try:
                 if os.stat("/proc/" + d).st_uid == os.getuid() and open("/proc/%s/comm" % d).read().strip() in (
-                        "acs.exe", "AssettoCorsa.ex", "AssettoCorsa.exe", "Content Manage"):
+                        "acs.exe", "AssettoCorsa.ex", "AssettoCorsa.exe", "Content Manage",
+                        "AssettoCorsa.up"):  # AssettoCorsa.exe に置いた Content Manager が更新用の名前で動いているとき
                     out.add(int(d))
             except OSError:
                 pass
