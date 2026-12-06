@@ -149,23 +149,16 @@ ln -s "Content Manager Safe.exe" "$AC_DIR/AssettoCorsa.exe"
 6. 起動前に自動復元するラッパースクリプトを作成
 
 ```bash
-cat > ~/.local/bin/ac_launch.sh << 'EOF'
-#!/bin/bash
-AC_DIR="$HOME/.local/share/Steam/steamapps/common/assettocorsa"
-CM_SRC="$HOME/AssettoCorsaMod_Ubuntu/Content Manager.exe"
-CM_DST="$AC_DIR/Content Manager Safe.exe"
-
-[ -f "$CM_DST" ] || cp "$CM_SRC" "$CM_DST"
-
-if [ ! -L "$AC_DIR/AssettoCorsa.exe" ]; then
-    mv "$AC_DIR/AssettoCorsa.exe" "$AC_DIR/AssettoCorsa.exe.bak" 2>/dev/null || true
-    ln -sf "Content Manager Safe.exe" "$AC_DIR/AssettoCorsa.exe"
-fi
-
-exec "$@"
-EOF
+mkdir -p ~/.local/bin
+cp ~/AssettoCorsaMod_Ubuntu/ac_launch.sh ~/.local/bin/ac_launch.sh
 chmod +x ~/.local/bin/ac_launch.sh
 ```
+
+`ac_launch.sh` は起動のたびに次のことをしてから Content Manager を起動する。
+
+- `AssettoCorsa.exe` のシンボリックリンクと `Content Manager Safe.exe` を復元する
+- `video.ini` の表示モードを通常（`[CAMERA] MODE=DEFAULT`）に戻す。VR で遊んだ後は `MODE=OPENVR` が残り、そのままだと AC が VR の初期化で止まって走行画面に進まないため
+- CSP の起動エラー対策の環境変数を付ける（トラブルシューティングの「起動時に「Custom Shaders Patch … Failed to patch Assetto Corsa」のウィンドウが出る」を参照）
 
 7. Steam の起動オプションに以下を設定：
 
@@ -316,139 +309,9 @@ code ~/.local/share/Steam/steamapps/common/assettocorsa/content/cars/abarth500/d
 
 ---
 
-## Step 10: Formula Student UCM 2016 の導入
+## Step 10: HUROSIKI 専用車両 MOD（実走ログから生成）
 
-ホンダエコマイレッジチャレンジの車両調整のベースとして使用する電動 FSAE シングルシーター。  
-University of Canterbury Motorsport の実車データを元にした AWD 電動 4 モーター単座（作者: Gary Paterson、無料）。
-
-### 入手方法
-
-1. [Overtake.gg](https://www.overtake.gg/downloads/formula-student-ucm-2016.19272/) にアクセス（無料アカウント登録が必要）
-2. **Download** ボタンをクリックして `UCM 2016 V0.9.7z` をダウンロード
-3. 解凍して `~/AssettoCorsaMod_Ubuntu/` に配置
-
-```bash
-sudo apt install p7zip-full -y   # 未導入の場合
-
-7z x "UCM 2016 V0.9.7z" -o"UCM 2016 V0.9"
-# → ~/AssettoCorsaMod_Ubuntu/UCM 2016 V0.9/ucm_2016/ が生成される
-```
-
-### 配置方法
-
-```bash
-# AC の cars フォルダへコピー
-mv -r ~/AssettoCorsaMod_Ubuntu/UCM\ 2016\ V0.9/ucm_2016 \
-  ~/.steam/steam/steamapps/common/assettocorsa/content/cars/
-```
-
-Content Manager 経由でインストールする場合は、CM の **Content** → **Cars** → **Install** からアーカイブを直接指定することもできる。
-
-### 確認手順
-
-1. CM の **Content** → **Cars** で `UCM 2016` が表示されること
-2. **Drive** → **Quick Race** → 車両に `UCM 2016` を選択して走行確認
-
----
-
-## Step 11: ホンダエコマイレッジチャレンジ向け物理調整
-
-UCM 2016 の物理パラメータを、超軽量・超低出力・低空気抵抗というエコマイレッジ車両の特性に合わせる。
-
-### 11-1. data.acd の解凍（ini 編集の前提）
-
-`data.acd` は ini ファイルを圧縮したアーカイブ。編集するにはまず解凍が必要。
-
-**Content Manager の dev mode で解凍（推奨）:**
-
-```txt
-CM → Settings → General → `Locate the version number` を10回ダブルクリック → Enable dev apps → ON
-CM → Content → Cars → UCM 2016 → 右クリック → Unpack data
-```
-
-解凍後に以下のパスに `data/` フォルダが生成される：
-
-```txt
-~/.steam/steam/steamapps/common/assettocorsa/content/cars/ucm_2016/data/
-```
-
-> **注意**: 解凍後は `data.acd` よりも `data/` フォルダが優先して読み込まれる。元に戻すには `data/` フォルダを削除するか、CM で「Pack data」を実行する。
-
-### 11-2. 各 ini ファイルの調整
-
-| ファイル | パラメータ | 推奨値 | 理由 |
-| --- | --- | --- | --- |
-| `car.ini` | `[BASIC] TOTALMASS=` | `85` | ドライバー除き30〜35 kg + ドライバー50 kg前後 |
-| `car.ini` | `[FUEL] CONSUMPTION=` | `0.001` | 低燃費（小さいほど燃費良、デフォルトは1前後） |
-| `engine.ini` | `power.lut`（別ファイル） | 下記参照 | 50cc単気筒相当の超低トルク曲線 |
-| `aero.ini` | `[WING_0] CD_GAIN=` | `0.15` | カウル付きプロトタイプの CD ≈ 0.10〜0.15 |
-| `drivetrain.ini` | `FINAL_RATIO=` | `11.56` | 超ロングファイナル（低速巡航・高効率） |
-| `drivetrain.ini` | `COAST=` | `0` | 空走時にデフロックなし（空走抵抗を最小化） |
-| `drivetrain.ini` | `LOCK_N=` | `0` | ニュートラルへのシフトダウンを許可（1速→Nで空走可能） |
-| `tyres.ini` | `RADIUS=` | `0.492` | 自転車用タイヤ相当の小径 |
-
-**car.ini の編集例:**
-
-```ini
-[BASIC]
-TOTALMASS=85        ; kg（ドライバー込み）
-
-[FUEL]
-CONSUMPTION=0.001   ; 消費 = rpm × gas × CONSUMPTION / 1000 [L/s]
-```
-
-**power.lut の書き換え例（ホンダ GX35 相当・最大出力 1 kW 級）:**
-
-```txt
-0|0
-1000|0.5
-2000|1.2
-3000|1.8
-4000|2.0
-5000|1.9
-6000|1.5
-7000|0.8
-```
-
-左列: RPM、右列: 後輪トルク（Nm）。実車の測定値があればそれを優先して入力する。
-
-```bash
-# power.lut のパス
-~/.steam/steam/steamapps/common/assettocorsa/content/cars/ucm_2016/data/power.lut
-```
-
-### 11-3. CSP 拡張物理（オプション）
-
-CSP（Custom Shaders Patch）が導入済みで、負荷依存の燃料消費モデルが必要な場合：
-
-`car.ini` の `[HEADER]` セクションに追加：
-
-```ini
-[HEADER]
-VERSION=extended-2
-```
-
-`engine.ini` に追加：
-
-```ini
-[FUEL_CONSUMPTION]
-THERMAL_EFFICIENCY=0.28     ; 熱効率（0.28〜0.35、高いほど燃費良）
-FUEL_LHV=43                 ; 低位発熱量 MJ/kg（ガソリン）
-```
-
-`THERMAL_EFFICIENCY_LUT` を設定すれば運転点ごとの熱効率マップ（BSFC マップ相当）も再現できる。`LOG_FUEL_FLOW=1` を追加するとログファイルに瞬時流量が記録される。
-
-### 11-4. 調整の確認手順
-
-1. CM で UCM 2016 を選択し走行 → 極端に軽く・遅い挙動になることを確認
-2. `TOTALMASS` が小さすぎるとサスペンションが暴れる → `suspensions.ini` の `SPRING_RATE` も合わせて下げる
-3. `CD_GAIN` を変えてもスピードが変わらない場合は `aero.ini` の `WING_0` セクションの `CHORD` / `SPAN` も確認する
-
----
-
-## Step 12: HUROSIKI 専用車両 MOD（実走ログから生成）
-
-UCM 2016 の流用ではなく、HUROSIKI の仕様書と、もてぎオーバルの実走ログから生成した専用車両 `emc_hurosiki` を使う方法。
+HUROSIKI の仕様書と、もてぎオーバルの実走ログから生成した専用車両 `emc_hurosiki` を使う。
 前2輪・後1輪の寸法、加速・惰行・燃費（実測 1150 km/L）を再現する。
 
 ```bash
@@ -459,7 +322,7 @@ cd ~/AssettoCorsaMod_Ubuntu/hurosiki
 Content Manager で車両 **HUROSIKI (Honda Eco Mileage Challenge)**、コース **Tochigi Oval** を選んで走行する。
 同定方法・AC 内での合わせ込み手順・実車との違いは [hurosiki/README.md](hurosiki/README.md) を参照。
 
-## Step 13: スーパーマイレッジカーチャレンジ広島のコース
+## Step 11: スーパーマイレッジカーチャレンジ広島のコース
 
 ```bash
 cd ~/AssettoCorsaMod_Ubuntu/hiroshima
@@ -468,7 +331,7 @@ cd ~/AssettoCorsaMod_Ubuntu/hiroshima
 
 コースの根拠・仮定・TreCorsa での景観追加は [hiroshima/README.md](hiroshima/README.md) を参照。
 
-## Step 14: ホンダエコマイレッジチャレンジ もてぎ 西コース・逆走
+## Step 12: ホンダエコマイレッジチャレンジ もてぎ 西コース・逆走
 
 Step 8 のもてぎ MOD（`tochigi_racing_ring`）の西コースを、大会と同じ反時計回りにしたコース（`emc_motegi_west`）を作る。MOD のファイルは変更しない。
 
@@ -479,7 +342,7 @@ cd ~/AssettoCorsaMod_Ubuntu/motegi
 
 Content Manager でコース **Motegi West Course - Reverse (Eco Mileage)** を選んで走行する。スタート・ゴールの位置の根拠、走行支援の設定、MOD の利用条件は [motegi/README.md](motegi/README.md) を参照。
 
-## Step 15: ホンダエコマイレッジチャレンジ 鈴鹿 東コース
+## Step 13: ホンダエコマイレッジチャレンジ 鈴鹿 東コース
 
 Step 7 の鈴鹿 MOD（`rt_suzuka`）の東コースに、大会と同じスタート（ピットレーンの中）・ゴール・燃費の良い走行ラインを付けたコース（`emc_suzuka_east`）を作る。MOD のファイルは変更しない。
 
@@ -490,107 +353,9 @@ cd ~/AssettoCorsaMod_Ubuntu/suzuka
 
 Content Manager でコース **Suzuka East Course (Eco Mileage)** を選んで走行する。スタート・ゴールの位置の根拠、走行ライン、走行支援の設定、MOD の利用条件は [suzuka/README.md](suzuka/README.md) を参照。
 
-もてぎ（Step 14）と鈴鹿の走行ライン（AI ライン）は、どちらも `tools/emc_line.py` で求める。縁石を踏まず、「1 周の距離 ＋ 旋回の抵抗」が最小になるラインで、公式の周長には合わせない。
+もてぎ（Step 12）と鈴鹿の走行ライン（AI ライン）は、どちらも `tools/emc_line.py` で求める。縁石を踏まず、「1 周の距離 ＋ 旋回の抵抗」が最小になるラインで、公式の周長には合わせない。
 
 規定周回数の確認走行を録画し、走行支援の表示を重ねた動画（全編・短縮版）を作って YouTube（限定公開）と OneDrive に送る手順は [docs/upload_videos.md](docs/upload_videos.md) を参照。認証情報と共有リンクはリポジトリに入れない。
-
----
-
-## UCM 2016 EMC MOD 適用済みパラメータ一覧
-
-`ucm_2016_EMC_MOD` として適用した設定値の記録。設定ファイルのコピーはローカル限定で `~/AssettoCorsaMod_Ubuntu/ucm_2016_EMC_MOD_settings/` に保存済み。
-
-> **注意**: Assetto Corsa の設定ファイル共有は禁止されているので、 GitHub では ini ファイルの内容を表形式で記録するに留める。
-
-### car.ini
-
-| パラメータ | 適用値 | 元の値 | 理由 |
-| --- | --- | --- | --- |
-| `TOTALMASS` | 85 kg | 288 kg | ドライバー込み実車重量 |
-| `INERTIA` | 0.405, 0.354, 0.862 | 1.372, 1.200, 2.923 | 車重比（85/288=0.295）でスケール |
-| `FUEL CONSUMPTION` | 0.0010 | 0.0010 | 低燃費設定 |
-
-### drivetrain.ini
-
-| パラメータ | 適用値 | 元の値 | 理由 |
-| --- | --- | --- | --- |
-| `FINAL` | 11.56 | 11.56 | 実車 RPM-速度データから 23.0 に変更予定 |
-| `COAST` | 0 | 0.25 | 空走時のデフロック解除（空走抵抗最小化） |
-| `LOCK_N` | 0 | 1 | ニュートラルへのシフトダウンを許可 |
-
-> **実車 RPM-速度対応（参考）:**
->
-> | RPM | 速度 |
-> | --- | --- |
-> | 2000 | 16.14 km/h |
-> | 3000 | 24.21 km/h |
-> | 4000 | 32.28 km/h |
-> | 5000 | 40.34 km/h |
-> | 6000（リミット） | 48.4 km/h |
->
-> FINAL=23.0 にすると実車と一致する（現在は元の 11.56 のまま）。
-
-### suspensions.ini（TOTALMASS=85kg 向け、スケール係数 0.295）
-
-| パラメータ | 適用値 | 元の値 |
-| --- | --- | --- |
-| ARB FRONT | 36000 | 122400 |
-| ARB REAR | 16000 | 54720 |
-| FRONT SPRING_RATE | 11500 | 38800 |
-| FRONT DAMP_BUMP | 740 | 2500 |
-| FRONT DAMP_REBOUND | 860 | 2900 |
-| FRONT BUMP_STOP_RATE | 27000 | 90000 |
-| REAR SPRING_RATE | 17000 | 57300 |
-| REAR DAMP_BUMP | 870 | 2950 |
-| REAR DAMP_REBOUND | 1000 | 3400 |
-| REAR BUMP_STOP_RATE | 30000 | 100000 |
-| HUB_MASS（前後） | 7 | 24 |
-
-### tyres.ini
-
-| パラメータ | 適用値 | 元の値 | 理由 |
-| --- | --- | --- | --- |
-| `RATE` | 25000 | 112081 | タイヤ剛性を車重に合わせてスケール |
-| `DAMP` | 1200 | 500 | アンスプラング系を過減衰（ζ≈1.4）に |
-| `FZ0` | 210 | 1200 | 1輪あたり静荷重（85×9.81/4≈208 N） |
-| `ANGULAR_INERTIA` | 0.05 | 0.16 | タイヤ回転慣性を縮小 |
-
-### engine.ini
-
-| パラメータ | 適用値 | 元の値 | 理由 |
-| --- | --- | --- | --- |
-| `LIMITER` | 6000 rpm | 1818 rpm | 実車レブリミット |
-| `RPM_THRESHOLD` | 6200 rpm | 2000 rpm | ダメージ閾値を実車に合わせる |
-| `COAST TORQUE` | 1 Nm | 10 Nm | エンジンブレーキをほぼゼロに |
-
-### ERS（電動モーター）
-
-UCM 2016 はERS（電動モーター）が唯一の動力源。エコマイレッジ向けに以下の方針で設定：
-
-| ファイル | 変更内容 |
-| --- | --- |
-| `ers_torque_rear.lut` | 0〜6000 rpm で 35 Nm 一定（後輪のみ・1kW 相当） |
-| `ers_torque_front.lut` | 全値 0（前輪モーター無効） |
-| `ers_torque_rear_coast.lut` | 全値 0（コースト回生なし） |
-| `ers_gas_front_0.lut` | 全値 0（前輪ERS無効） |
-| `ers_gas_rear_0.lut` | GAS=0 → 0（回生なし）/ GAS=1 → 1.0 |
-| `ctrl_ers_front_0.ini` | `DOWN_LIMIT=-1.0` → `0.0`（前輪回生禁止） |
-| `ers.ini` | `MAX_KJ_PER_LAP=10000000000000`（バッテリー制限なし） |
-
-### power.lut（エンジン補助トルク）
-
-```txt
-0|0
-1000|0.5
-2000|1.2
-3000|1.8
-4000|2.0
-5000|1.9
-6000|1.5
-7000|0.8
-```
-
-実車のエンジントルク実測値があれば置き換える。
 
 ---
 
@@ -719,7 +484,7 @@ VR でプレイする時だけ、Steam の起動オプションを通常用か�
 ### Step VR-3: Content Manager で VR レンダリングモードを設定
 
 1. Content Manager → **Settings** → **Assetto Corsa** → **Video**
-2. **Rendering Mode** を **OpenVR** に設定
+2. **Rendering Mode** を **OpenVR** に設定（`ac_launch_vr.sh` が起動のたびに `video.ini` を `[CAMERA] MODE=OPENVR` に書き換えるので、通常は手で切り替えなくてよい。`ac_launch.sh` は逆に `DEFAULT` へ戻す）
    > xrizer は OpenVR API をフックする仕組みのため、「Oculus Rift」ではなく「OpenVR」を選ぶ（Oculus Rift モードは Windows 版 Oculus Runtime 直結でLinuxでは機能しない）。
 
 CSP の VR Tweaks（推奨設定）：
@@ -932,6 +697,14 @@ Steam の起動オプションを `~/.local/bin/ac_launch_t248.sh %command%` に
 rm -rf ~/.steam/steam/steamapps/compatdata/244210/pfx
 # → Steamから再度起動して初期化させる
 ```
+
+### VR を使わずに起動すると、読み込みの途中で数分止まる
+
+WiVRn のサーバーが動いたまま Quest がつながっていないと、PipeWire に Quest 用の音声出力（`wivrn.sink`）が応答しないまま残る。AC の音声エンジン（FMOD）は起動時に全ての音声出力を調べるので、ここで数分（実測で約 3 分 40 秒）止まる。`log.txt` が `[SETTINGS] MAX_CHANNELS: 256` で、`custom_shaders_patch.log` が `Created font wrapper` で止まっていれば、この状態。
+
+- VR を使わないときは、WiVRn のダッシュボードを閉じ、`pactl list short sinks` に `wivrn.sink` が無いことを確かめてから起動する
+- デスクトップのセッションが切れると、ダッシュボードが閉じても `wivrn-server` だけが残ることがある（2026-12 に実際に起きた）。その場合は `pkill wivrn-server` で終了させる
+- `ac_launch.sh` は、起動時に `wivrn.sink` が残っていればデスクトップ通知で知らせる
 
 ### 起動時に「Custom Shaders Patch … Failed to patch Assetto Corsa」のウィンドウが出る
 

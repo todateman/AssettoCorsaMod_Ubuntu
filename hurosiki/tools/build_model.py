@@ -559,6 +559,114 @@ def _load_part(name):
     return pos, nrm, uv, d["f"], str(d["mat"])
 
 
+WINDSCREEN_MIN_AHEAD = 0.32  # 視点よりこれだけ前（m）にあるガラスをフロントガラスとみなす
+
+
+def _windscreen_tris(glass, eyes):
+    """キャノピーのうち、フロントガラスにする三角形（車内側を向いた前の面）の真偽配列。
+
+    ガラスは外向きと内向きの面が重なった 2 層。CSP は ksWindscreen のメッシュに雨の水滴を描くので、
+    車内から見える内向きの面だけを選ぶ（外向きの面まで含めると水滴が 2 重に描かれる）。
+    """
+    import numpy as np
+    pos, _, _, tri, _ = glass
+    ahead = pos[np.asarray(tri)].mean(1)[:, 2] > eyes[2] + WINDSCREEN_MIN_AHEAD
+    return _inward_tris(glass, eyes) & ahead
+
+
+RAIN_FILM_OFFSET = 0.004  # 水膜の層をガラスの内側の面から車内側へずらす距離（m）。重なって表示がちらつかないように
+RAIN_FILM_TILE = 0.15     # 水滴の法線マップ 1 枚が覆う大きさ（m）
+CAR_EXTENSION_DIR = os.path.join(os.path.dirname(SCAN_DIR), "car_extension")
+
+
+def _raindrop_normal_png(size=1024, seed=7, flatness=0.35):
+    """ガラス一面に付いた細かい水滴の法線マップ（継ぎ目なく並べられる）。CSP のガラスのシェーダーがこれで景色を屈折させる。
+
+    1 枚 RAIN_FILM_TILE（0.15 m）四方で、水滴の半径は 0.2〜0.9 mm。約 26% の面積を覆う。
+    細かい水滴は走行風でも振動でも動かないので、ここに描いておく。動く大きめの水滴は、rain_film.lua が
+    これを下地にして描き足す（CSP が無いときや雨の降り始めは、この模様だけが見える）。
+    flatness: 水滴の高さ（半径に対する比）。ガラスの水滴は半球より平たい。
+    """
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    h = np.zeros((size, size), np.float32)
+    for count, rmin, rmax in ((9000, 1.5, 3.5), (1500, 3.5, 6)):  # (個数, 半径の範囲 px)
+        for _ in range(count):
+            r = rng.uniform(rmin, rmax)
+            ax, ay = r * rng.uniform(0.8, 1.25, 2)  # 少し楕円にする
+            cx, cy = rng.uniform(0, size, 2)
+            xs = np.arange(int(cx - ax) - 1, int(cx + ax) + 2)
+            ys = np.arange(int(cy - ay) - 1, int(cy + ay) + 2)
+            d2 = ((xs - cx) / ax)[None, :] ** 2 + ((ys - cy) / ay)[:, None] ** 2
+            dome = (np.sqrt(np.maximum(1 - d2, 0)) * r * flatness).astype(np.float32)
+            area = np.ix_(ys % size, xs % size)  # 端を越えた分は反対側に回す（継ぎ目をなくす）
+            h[area] = np.maximum(h[area], dome)
+    gx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) / 2
+    gy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) / 2
+    n = np.dstack([-gx, -gy, np.ones_like(h)])
+    n /= np.linalg.norm(n, axis=2, keepdims=True)
+    return png_bytes(Image.fromarray(((n * 0.5 + 0.5) * 255).astype(np.uint8)))
+
+
+def _inward_tris(glass, eyes):
+    """ガラスのうち車内側を向いた三角形の真偽配列（車内から見える面）。"""
+    import numpy as np
+    pos, nrm, _, tri, _ = glass
+    tri = np.asarray(tri)
+    to_face = pos[tri].mean(1) - np.asarray(eyes)
+    return (to_face * nrm[tri].mean(1)).sum(1) < 0
+
+
+def _rain_film_part(glass, eyes):
+    """水膜の層: キャノピーの車内側の面を、法線の向き（車内側）へ少しずらした複製。
+
+    UV はスキャンのものを使わず、位置から作り直す（水滴の大きさがどこでも同じになるように）。
+    頂点ごとに法線がいちばん向いている軸を選び、残りの 2 軸の座標を RAIN_FILM_TILE で割って UV にする。
+    """
+    import numpy as np
+    pos, nrm, _, tri, _ = glass
+    tri = np.asarray(tri)[_inward_tris(glass, eyes)]
+    moved = pos.copy()
+    used = np.unique(tri)
+    moved[used] += nrm[used] * RAIN_FILM_OFFSET
+    axis = np.abs(nrm).argmax(1)
+    plane = np.array([[2, 1], [0, 2], [0, 1]])[axis]  # X 向き → (Z, Y)、Y 向き → (X, Z)、Z 向き → (X, Y)
+    rows = np.arange(len(pos))[:, None]
+    uv = (moved[rows, plane] / RAIN_FILM_TILE).astype(np.float32)
+    return moved, nrm, uv, tri, "rain_film"
+
+
+def _raindrop_sprite_png(size=128, flatness=0.35):
+    """水滴 1 粒の法線マップ（RGBA）。rain_film.lua がこれを並べてキャノピーの法線マップを描き直す。
+
+    色は法線（_raindrop_normal_png と同じ符号化）、アルファは水滴の形（縁は 1 px ほどぼかす）。
+    """
+    import numpy as np
+    c = (np.arange(size) + 0.5) / size * 2 - 1
+    x, y = np.meshgrid(c, c)
+    d2 = x * x + y * y
+    h = np.sqrt(np.maximum(1 - d2, 0)) * flatness
+    # 高さの勾配（半径 1 あたり）から法線を作る
+    with np.errstate(divide="ignore", invalid="ignore"):
+        k = np.where(d2 < 1, -flatness / np.sqrt(np.maximum(1 - d2, 1e-4)), 0) * (h > 0)
+    n = np.dstack([-(k * x), -(k * y), np.ones_like(h)])
+    n /= np.linalg.norm(n, axis=2, keepdims=True)
+    alpha = np.clip((1 - np.sqrt(d2)) * size / 2, 0, 1)
+    rgba = np.dstack([(n * 0.5 + 0.5) * 255, alpha * 255]).astype(np.uint8)
+    return png_bytes(Image.fromarray(rgba, "RGBA"))
+
+
+def _copy_car_extension(car_dir):
+    """CSP 用の設定とスクリプト（car_extension/）を車両フォルダの extension/ に複製し、水滴の画像を書き出す。"""
+    dst = os.path.join(car_dir, "extension")
+    os.makedirs(dst, exist_ok=True)
+    for name in sorted(os.listdir(CAR_EXTENSION_DIR)):
+        with open(os.path.join(CAR_EXTENSION_DIR, name), "rb") as src, open(os.path.join(dst, name), "wb") as out:
+            out.write(src.read())
+    with open(os.path.join(dst, "raindrop_nm.png"), "wb") as out:
+        out.write(_raindrop_sprite_png())
+
+
 def scan_preview(size=(1022, 575)):
     """プレビュー画像: scan_model.py が描いた画像があればそれを、無ければ外板テクスチャを縮めたもの。"""
     path = os.path.join(SCAN_DIR, "preview.jpg")
@@ -606,6 +714,18 @@ def build_scan(car_dir, car_id, spec, radius, tyre_width, rear_track):
              scan_png("carbon.png"), "hurosiki_carbon.png")
     material("glass", "ksPerPixel", dict(base, ksAmbient=0.3, ksDiffuse=0.2, ksSpecular=0.8, ksSpecularEXP=120),
              scan_png("glass.png"), "hurosiki_glass.png", alpha_blend=True)
+    # 前のガラスの車内側: CSP の Rain FX は ksWindscreen のメッシュをフロントガラスとして扱い、水滴を描く。
+    # Kunos の車（abarth500 の INT_Vetro）と同じく、車内から見える面だけをこのシェーダーにする
+    material("windscreen", "ksWindscreen",
+             dict(base, ksAmbient=0.45, ksDiffuse=0.45, ksSpecular=1.0, ksSpecularEXP=10, ksAlphaRef=0.5),
+             scan_png("glass.png"), "hurosiki_glass.png", alpha_blend=True)
+    # 水膜: キャノピーの内側に重ねる層。CSP があると car_extension/ext_config.ini でガラスのシェーダーに置き換わり、
+    # 水滴の法線マップで景色を屈折させてぼかす（強さは rain_film.lua が雨に合わせて変える）。
+    # CSP が無いときは、透明なテクスチャのまま何も見えない
+    material("rain_film", "ksPerPixelNM", dict(base, ksAmbient=0.6, ksDiffuse=0.4, ksSpecular=0.0, ksSpecularEXP=1),
+             png_bytes(Image.new("RGBA", (8, 8), (255, 255, 255, 0))), "hurosiki_rain_film.png", alpha_blend=True)
+    textures["hurosiki_raindrops_nm.png"] = _raindrop_normal_png()
+    materials[mats["rain_film"]].textures["txNormal"] = "hurosiki_raindrops_nm.png"
     material("cockpit", "ksPerPixel", dict(base, ksSpecular=0.05),
              scan_png("cockpit.png"), "hurosiki_cockpit.png")
     material("tyre", "ksPerPixel", dict(base, ksAmbient=0.3, ksDiffuse=0.35, ksSpecular=0.05),
@@ -622,12 +742,18 @@ def build_scan(car_dir, car_id, spec, radius, tyre_width, rear_track):
     material("shoes", "ksPerPixel", dict(base, ksAmbient=0.3, ksDiffuse=0.4, ksSpecular=0.15, ksSpecularEXP=30),
              _solid_png(SHOE_COLOUR), "hurosiki_shoes.png")
 
-    def meshes(part):
-        pos, nrm, uv, tri, mat = _load_part(part)
+    def meshes(part, data=None, name=None):
+        pos, nrm, uv, tri, mat = data if data is not None else _load_part(part)
+        if data is not None:
+            # 三角形の一部だけを渡されたときは、使う頂点だけに詰める（余分な頂点で細かく分割されないように）
+            import numpy as np
+            used, tri = np.unique(tri, return_inverse=True)
+            tri = tri.reshape(-1, 3)
+            pos, nrm, uv = pos[used], nrm[used], uv[used]
         out = []
         for i, (p, n, t, f) in enumerate(split_arrays(pos, nrm, uv, tri)):
-            m = ArrayMesh("%s_%d" % (part, i), mats[mat], p, n, t, f)
-            if mat == "glass":
+            m = ArrayMesh("%s_%d" % (name or part, i), mats[mat], p, n, t, f)
+            if mat in ("glass", "windscreen", "rain_film"):
                 m.transparent = True
                 m.cast_shadows = False
             if part == "cockpit":
@@ -641,7 +767,15 @@ def build_scan(car_dir, car_id, spec, radius, tyre_width, rear_track):
     for part in ("skin_inner", "skin_rim"):
         body.children += meshes(part)[0]
     body.children += skin
-    body.children += meshes("glass")[0]
+    ex, ey, ez = DRIVER_EYE
+    eyes = (ey, ez, ex)
+    glass = _load_part("glass")
+    front = _windscreen_tris(glass, eyes)
+    g_pos, g_nrm, g_uv, g_tri, _ = glass
+    body.children += meshes("glass", (g_pos, g_nrm, g_uv, g_tri[~front], "glass"))[0]
+    body.children += meshes("glass", (g_pos, g_nrm, g_uv, g_tri[front], "windscreen"), "windscreen")[0]
+    body.children += meshes("glass", _rain_film_part(glass, eyes), "rain_film")[0]
+    _copy_car_extension(car_dir)
 
     wheels = {
         "LF": (half_track, half_wb, 0.0, True),
@@ -657,9 +791,7 @@ def build_scan(car_dir, car_id, spec, radius, tyre_width, rear_track):
         root.add(Node("SUSP_" + key, (x, radius, z)))
 
     # 車内の物は車内視点（COCKPIT_HR）だけに置く。外からは窓越しに暗く見えるだけなので省く
-    # 車両座標 (+X 前, +Y 左, +Z 上) → AC (X=左, Y=上, Z=前)。DRIVEREYES はモデルの座標のまま
-    ex, ey, ez = DRIVER_EYE
-    eyes = (ey, ez, ex)
+    # 車両座標 (+X 前, +Y 左, +Z 上) → AC (X=左, Y=上, Z=前)。DRIVEREYES はモデルの座標のまま（eyes は上で計算済み）
     cockpit = (0.0, 0.30, -0.10)
     hr = root.add(Node("COCKPIT_HR", cockpit, [Node("STEER_HR", (0.0, 0.05, 0.25))]))
     cock_meshes = meshes("cockpit")[0]
