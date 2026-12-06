@@ -13,16 +13,18 @@ def _string(s):
 
 
 class Material:
-    def __init__(self, name, shader="ksPerPixel", props=None, textures=None, alpha_test=False):
+    def __init__(self, name, shader="ksPerPixel", props=None, textures=None, alpha_test=False, alpha_blend=False):
         self.name = name
         self.shader = shader
         self.props = props or {}        # {プロパティ名: float}
         self.textures = textures or {}  # {サンプラ名: テクスチャ名}
         self.alpha_test = alpha_test    # True: 透明な画素を抜く（木や標識。シェーダーは ksPerPixelAT）
+        self.alpha_blend = alpha_blend  # True: 半透明（ガラス）。深度は書き込まない
 
     def pack(self):
         out = _string(self.name) + _string(self.shader)
-        out += struct.pack("<BBi", 0, int(self.alpha_test), 0)  # アルファブレンド無し, アルファテスト, 深度モード通常
+        # アルファブレンド, アルファテスト, 深度モード（0 = 通常, 1 = 読むだけ）
+        out += struct.pack("<BBi", int(self.alpha_blend), int(self.alpha_test), int(self.alpha_blend))
         out += struct.pack("<i", len(self.props))
         for key, val in self.props.items():
             out += _string(key) + struct.pack("<f", float(val)) + b"\0" * 36
@@ -41,6 +43,8 @@ class Mesh:
         self.vertices = []
         self.indices = []
         self.renderable = True   # False: 当たり判定だけのメッシュ（描画しない）
+        self.transparent = False  # True: 半透明のメッシュ（不透明なものの後に描かれる）
+        self.cast_shadows = True
 
     def add_vertex(self, pos, normal, uv):
         length = math.sqrt(sum(c * c for c in normal)) or 1.0
@@ -58,7 +62,7 @@ class Mesh:
         if len(self.vertices) > 65535:
             raise ValueError("メッシュ %s の頂点数が上限を超えています" % self.name)
         out = struct.pack("<i", 2) + _string(self.name) + struct.pack("<iB", 0, 1)
-        out += struct.pack("<BBB", 1, 1, 0)  # 影を落とす, 表示, 不透明
+        out += struct.pack("<BBB", int(self.cast_shadows), 1, int(self.transparent))  # 影を落とす, 表示, 半透明
         out += struct.pack("<i", len(self.vertices))
         for pos, nrm, uv in self.vertices:
             # 接線: 法線と直交する向きを1つ選ぶ（法線マップは使わないので厳密でなくてよい）
@@ -79,6 +83,66 @@ class Mesh:
         out += struct.pack("<4f", *centre, radius)
         out += struct.pack("<B", int(self.renderable))  # 描画対象
         return out
+
+
+class ArrayMesh(Mesh):
+    """numpy 配列から作るメッシュ（頂点の多いスキャンモデル用。書き出しも配列のまままとめて行う）。
+
+    pos, nrm: (n,3)、uv: (n,2)、tri: (m,3)。頂点は 65535 個まで。
+    """
+
+    def __init__(self, name, material_id, pos, nrm, uv, tri):
+        import numpy as np
+        super().__init__(name, material_id)
+        self.pos = np.asarray(pos, np.float32)
+        n = np.asarray(nrm, np.float32)
+        self.nrm = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+        self.uv = np.asarray(uv, np.float32)
+        self.tri = np.asarray(tri, np.int64)
+
+    def pack(self):
+        import numpy as np
+        nv = len(self.pos)
+        if nv > 65535:
+            raise ValueError("メッシュ %s の頂点数が上限を超えています" % self.name)
+        out = struct.pack("<i", 2) + _string(self.name) + struct.pack("<iB", 0, 1)
+        out += struct.pack("<BBB", int(self.cast_shadows), 1, int(self.transparent))
+        out += struct.pack("<i", nv)
+        nrm = self.nrm
+        ref = np.where((np.abs(nrm[:, 2]) < 0.9)[:, None], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0])
+        tan = np.cross(ref, nrm)
+        tan /= np.maximum(np.linalg.norm(tan, axis=1, keepdims=True), 1e-12)
+        out += np.concatenate([self.pos, nrm, self.uv, tan], 1).astype("<f4").tobytes()
+        idx = self.tri.ravel()
+        out += struct.pack("<i", len(idx)) + idx.astype("<u2").tobytes()
+        out += struct.pack("<ii", self.material_id, 0)
+        out += struct.pack("<ff", 0.0, 0.0)
+        centre = (self.pos.min(0) + self.pos.max(0)) / 2
+        radius = float(np.linalg.norm(self.pos - centre, axis=1).max())
+        out += struct.pack("<4f", *centre.tolist(), radius)
+        out += struct.pack("<B", int(self.renderable))
+        return out
+
+
+def split_arrays(pos, nrm, uv, tri, limit=65000):
+    """頂点が limit を超えるメッシュを、三角形のまとまりごとに分ける。戻り値: [(pos, nrm, uv, tri)]。"""
+    import numpy as np
+    tri = np.asarray(tri, np.int64)
+    chunks, start = [], 0
+    step = max(1000, int(len(tri) * limit / max(len(pos), 1) * 0.9))
+    while start < len(tri):
+        size = min(step, len(tri) - start)
+        while True:
+            part = tri[start:start + size]
+            used = np.unique(part)
+            if len(used) <= limit or size <= 1:
+                break
+            size //= 2
+        remap = np.full(len(pos), -1, np.int64)
+        remap[used] = np.arange(len(used))
+        chunks.append((pos[used], nrm[used], uv[used], remap[part]))
+        start += size
+    return chunks
 
 
 class Node:

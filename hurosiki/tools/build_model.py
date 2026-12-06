@@ -299,10 +299,413 @@ def side_view(spec, radius, size=(1022, 575), colour=(245, 245, 245), stripe=(0,
     return img
 
 
+# ---------------------------------------------------------------- 共通の付属ファイル
+
+def write_collider(car_dir, lo, hi):
+    """車体を包む箱のコライダー。戻り値: (中心, 大きさ)。"""
+    # Kunos 製と同じ「ルート → ノード → メッシュ」の階層にする（メッシュをルート直下に置くと AC が落ちる）
+    col_root = Node("FBX: collider.fbx", children=[
+        Node("collider", children=[box_mesh("collider", 0, lo, hi)])])
+    write_kn5(os.path.join(car_dir, "collider.kn5"), col_root, [Material("GL", "GL")])
+    return (tuple((lo[k] + hi[k]) / 2 for k in range(3)), tuple(hi[k] - lo[k] for k in range(3)))
+
+
+def write_skin_and_ui(car_dir, skin_name, preview, colour, stripe):
+    """影画像・スキンフォルダ（プレビューとリバリー色）・バッジを書き出す。戻り値: スキンフォルダ。"""
+    shadow_image((512, 512), 28).save(os.path.join(car_dir, "body_shadow.png"))
+    for i in range(4):
+        shadow_image((64, 64), 6).save(os.path.join(car_dir, "tyre_%d_shadow.png" % i))
+
+    skin_dir = os.path.join(car_dir, "skins", skin_name)
+    os.makedirs(skin_dir, exist_ok=True)
+    preview.convert("RGB").save(os.path.join(skin_dir, "preview.jpg"), quality=90)
+    livery = Image.new("RGBA", (64, 64), colour + (255,))
+    ImageDraw.Draw(livery).rectangle([0, 26, 64, 38], fill=stripe + (255,))
+    livery.save(os.path.join(skin_dir, "livery.png"))
+
+    badge = Image.new("RGB", (128, 128), (0, 90, 200))
+    bd = ImageDraw.Draw(badge)
+    bd.text((14, 34), "EMC", font=_font(44), fill=(255, 255, 255))
+    bd.text((12, 86), "HUROSIKI", font=_font(18), fill=(255, 255, 255))
+    os.makedirs(os.path.join(car_dir, "ui"), exist_ok=True)
+    badge.save(os.path.join(car_dir, "ui", "badge.png"))
+    badge.save(os.path.join(car_dir, "logo.png"))
+    return skin_dir
+
+
+# ---------------------------------------------------------------- スキャンモデル
+
+SCAN_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "scan_model")
+
+# スポーク車輪（20 インチの自転車用リム。寸法は実車写真からの目安）[m]
+RIM_RADIUS = 0.203       # ビード座の半径（tyres.ini の RIM_RADIUS と同じ）
+HUB_FLANGE = 0.024       # ハブのフランジ半径
+HUB_HALF_WIDTH = 0.028   # 車軸中心からフランジまで
+SPOKES = 32
+SPOKE_THICK = 0.0011     # スポークの半分の太さ
+# 運転者の目の位置（車両座標: +X 前, +Y 左, +Z 上）。前後は AC 上で合わせた位置（0.131）。高さは車内写真
+# （運転姿勢で顔の前に構えて撮ったもの）から求めたカメラの位置 (0.28, 0.383) と視線の向き（上へ 3.8°）から、
+# その視線上で前後 0.131 の点とした。scan_model/meta.json の eye は図面からの推定値なので使わない
+DRIVER_EYE = (0.131, 0.0, 0.373)
+
+
+def _ring_mesh(mesh, centre_r, half_r, half_w, nu, nv, ex=1.0):
+    """車軸 = X の回転体（断面は超楕円）。ex>1 で断面が角ばる。"""
+    base = len(mesh.vertices)
+    for i in range(nu + 1):
+        a = 2 * math.pi * i / nu
+        ca, sa = math.cos(a), math.sin(a)
+        for j in range(nv + 1):
+            b = 2 * math.pi * j / nv
+            cb, sb = math.cos(b), math.sin(b)
+            e = 2.0 / (2.0 * ex)
+            sx = math.copysign(abs(sb) ** e, sb)
+            sr = math.copysign(abs(cb) ** e, cb)
+            r = centre_r + half_r * sr
+            mesh.add_vertex((half_w * sx, r * ca, r * sa),
+                            (sb / half_w, cb * ca / half_r, cb * sa / half_r), (i / nu, j / nv))
+    row = nv + 1
+    for i in range(nu):
+        for j in range(nv):
+            a, b = base + i * row + j, base + (i + 1) * row + j
+            mesh.add_quad(a, b, b + 1, a + 1)
+
+
+def _disc_mesh(mesh, radius, x0, x1, n):
+    """車軸 = X の円柱（両端に蓋）。"""
+    for x, side in ((x0, -1.0), (x1, 1.0)):
+        c = mesh.add_vertex((x, 0.0, 0.0), (side, 0.0, 0.0), (0.5, 0.5))
+        ring = [mesh.add_vertex((x, radius * math.cos(2 * math.pi * i / n), radius * math.sin(2 * math.pi * i / n)),
+                                (side, 0.0, 0.0), (0.5, 0.5)) for i in range(n)]
+        for i in range(n):
+            a, b = ring[i], ring[(i + 1) % n]
+            mesh.add_tri(c, a, b) if side > 0 else mesh.add_tri(c, b, a)
+    for i in range(n):
+        a0, a1 = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
+        quad = []
+        for a in (a0, a1):
+            for x in (x0, x1):
+                quad.append(mesh.add_vertex((x, radius * math.cos(a), radius * math.sin(a)),
+                                            (0.0, math.cos(a), math.sin(a)), (0.5, 0.5)))
+        mesh.add_quad(quad[0], quad[2], quad[3], quad[1])
+
+
+def _spoke_mesh(mesh, p0, p1, t):
+    """p0→p1 の細い四角柱。"""
+    d = _sub(p1, p0)
+    length = math.sqrt(_dot(d, d))
+    d = tuple(c / length for c in d)
+    ref = (1.0, 0.0, 0.0) if abs(d[0]) < 0.9 else (0.0, 1.0, 0.0)
+    u = _cross(d, ref)
+    lu = math.sqrt(_dot(u, u))
+    u = tuple(c / lu for c in u)
+    w = _cross(d, u)
+    sides = [u, w, tuple(-c for c in u), tuple(-c for c in w)]
+    for k in range(4):
+        n0, n1 = sides[k], sides[(k + 1) % 4]
+        corner = [tuple(p[i] + t * (n0[i] + n1[i]) for i in range(3)) for p in (p0, p1)]
+        prev = sides[(k + 3) % 4]
+        corner0 = [tuple(p[i] + t * (prev[i] + n0[i]) for i in range(3)) for p in (p0, p1)]
+        a = mesh.add_vertex(corner0[0], n0, (0, 0))
+        b = mesh.add_vertex(corner[0], n0, (1, 0))
+        c = mesh.add_vertex(corner[1], n0, (1, 1))
+        e = mesh.add_vertex(corner0[1], n0, (0, 1))
+        mesh.add_quad(a, b, c, e)
+
+
+def spoked_wheel(prefix, radius, width, mats, x_offset=0.0):
+    """スポーク車輪のメッシュ（タイヤ・リム・ハブとスポーク）。車軸 = X、原点 = 車輪の中心。"""
+    tyre = Mesh(prefix + "_tyre", mats["tyre"])
+    section = (radius - RIM_RADIUS) / 2
+    _ring_mesh(tyre, RIM_RADIUS + section, section, width / 2, 96, 16)
+    rim = Mesh(prefix + "_rim", mats["metal"])
+    _ring_mesh(rim, RIM_RADIUS - 0.006, 0.009, width * 0.32, 96, 12, ex=2.0)
+    hub = Mesh(prefix + "_hub", mats["metal"])
+    _disc_mesh(hub, 0.012, -HUB_HALF_WIDTH - 0.012, HUB_HALF_WIDTH + 0.012, 20)
+    for side in (-1, 1):
+        x = side * HUB_HALF_WIDTH
+        _disc_mesh(hub, HUB_FLANGE + 0.004, x - 0.0015, x + 0.0015, 24)
+    spokes = Mesh(prefix + "_spokes", mats["spoke"])
+    rim_r = RIM_RADIUS - 0.012
+    for i in range(SPOKES):
+        side = 1 if i % 2 else -1
+        a = 2 * math.pi * i / SPOKES
+        # 交差組み（タンジェント組み）: ハブ側の角度をずらす
+        lead = (1 if (i // 2) % 2 else -1) * 2 * math.pi * 3 / SPOKES
+        h = a + lead
+        p0 = (side * HUB_HALF_WIDTH, HUB_FLANGE * math.cos(h), HUB_FLANGE * math.sin(h))
+        p1 = (side * width * 0.12, rim_r * math.cos(a), rim_r * math.sin(a))
+        _spoke_mesh(spokes, p0, p1, SPOKE_THICK)
+    parts = [tyre, rim, hub, spokes]
+    if x_offset:
+        for m in parts:
+            m.vertices = [((p[0] + x_offset, p[1], p[2]), n, uv) for p, n, uv in m.vertices]
+    for m in parts:
+        m.cast_shadows = m is tyre
+    return parts
+
+
+# ドライバーの脚（車両座標: +X 前, +Y 左, +Z 上）。ドライバー搭乗時のスキャン（result_v8/merged/chassis2.ply）から
+# 脚の中心は左右 ±0.09、膝は x 0.85、すねは x 1.2 で高さ 0.16 まで下がる。膝の頂部の高さはスキャンでは 0.335 だが、
+# 車内写真（運転姿勢で撮ったもの）では膝が正面の開口の前端を一部遮る位置に写っていて、それに合う 0.30 にした。
+# 太ももの付け根側はスキャンに写っていないので、膝から座面へ向けて下ろした仮の形
+LEG_HALF_SPACING = 0.09
+LEG_PATH = [  # (x, 中心の高さ z, 横の半径, 縦の半径)
+    (0.30, 0.150, 0.075, 0.070),   # 付け根（座面の上）
+    (0.60, 0.195, 0.068, 0.062),
+    (0.85, 0.245, 0.058, 0.055),   # 膝（頂部 = 0.30）
+    (1.03, 0.185, 0.048, 0.050),
+    (1.20, 0.125, 0.038, 0.040),   # 足首
+]
+FOOT = dict(x=1.25, z=0.125, rx=0.055, ry=0.048, rz=0.065)  # 靴（つま先は上向き）
+LEG_COLOUR = (26, 34, 56)      # 濃い紺色のジーンズ
+SHOE_COLOUR = (30, 30, 32)
+
+
+def _spline(points, n):
+    """Catmull-Rom で点列をなめらかにつなぐ。"""
+    pts = [points[0]] + list(points) + [points[-1]]
+    out = []
+    for i in range(1, len(pts) - 2):
+        p0, p1, p2, p3 = pts[i - 1], pts[i], pts[i + 1], pts[i + 2]
+        for k in range(n):
+            t = k / n
+            out.append(tuple(0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t * t
+                                    + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t ** 3) for j in range(len(p1))))
+    out.append(tuple(points[-1]))
+    return out
+
+
+def _to_ac(p):
+    return (p[1], p[2], p[0])
+
+
+def leg_meshes(mats, offset):
+    """左右の脚（太もも・すね）と靴のメッシュ。offset: 置くノードの位置（AC 座標）。"""
+    legs = Mesh("driver_legs", mats["legs"])
+    shoes = Mesh("driver_shoes", mats["shoes"])
+    seg = 24
+    path = _spline(LEG_PATH, 12)
+    for side in (1, -1):
+        y0 = side * LEG_HALF_SPACING
+        rings = []
+        for i, (x, z, ry, rz) in enumerate(path):
+            a = path[max(i - 1, 0)]
+            b = path[min(i + 1, len(path) - 1)]
+            dx, dz = b[0] - a[0], b[1] - a[1]
+            ln = math.hypot(dx, dz)
+            tx, tz = dx / ln, dz / ln          # 脚の向き（x-z 面内）
+            nx, nz = -tz, tx                   # 断面の上方向
+            ring = []
+            for k in range(seg + 1):
+                t = 2 * math.pi * k / seg
+                c, s_ = math.cos(t), math.sin(t)
+                p = (x + nx * rz * c, y0 + ry * s_, z + nz * rz * c)
+                n = (nx * c / rz, s_ / ry, nz * c / rz)
+                ring.append(legs.add_vertex(p, n, (k / seg, i / len(path))))
+            rings.append(ring)
+        for i in range(len(rings) - 1):
+            for k in range(seg):
+                a, b = rings[i][k], rings[i][k + 1]
+                c, d = rings[i + 1][k + 1], rings[i + 1][k]
+                legs.add_quad(a, d, c, b)
+        # 靴（楕円体）
+        f = FOOT
+        base = len(shoes.vertices)
+        nu, nv = 20, 12
+        for i in range(nv + 1):
+            th = math.pi * i / nv
+            for k in range(nu + 1):
+                ph = 2 * math.pi * k / nu
+                d = (math.sin(th) * math.cos(ph), math.sin(th) * math.sin(ph), math.cos(th))
+                shoes.add_vertex((f["x"] + f["rx"] * d[0], y0 + f["ry"] * d[1], f["z"] + f["rz"] * d[2]),
+                                 (d[0] / f["rx"], d[1] / f["ry"], d[2] / f["rz"]), (k / nu, i / nv))
+        for i in range(nv):
+            for k in range(nu):
+                a = base + i * (nu + 1) + k
+                shoes.add_quad(a, a + nu + 1, a + nu + 2, a + 1)
+    # 車両座標 → AC 座標、ノードの位置を引く
+    for m in (legs, shoes):
+        m.vertices = [(tuple(q - o for q, o in zip(_to_ac(p), offset)), _to_ac(n), uv) for p, n, uv in m.vertices]
+        m.cast_shadows = False
+    return [legs, shoes]
+
+
+def _denim_png(size=64):
+    """ジーンズの綾織りの細かい斜めの筋（濃い紺色）。"""
+    img = Image.new("RGB", (size, size))
+    px = img.load()
+    for y in range(size):
+        for x in range(size):
+            k = 1.0 + (0.12 if (x + y) % 4 < 2 else -0.08) + 0.04 * math.sin(x * 1.7 + y * 0.9)
+            px[x, y] = tuple(min(255, int(c * k)) for c in LEG_COLOUR)
+    return png_bytes(img)
+
+
+def _solid_png(rgb, size=8):
+    return png_bytes(Image.new("RGB", (size, size), rgb))
+
+
+def _load_part(name):
+    """scan_model の部品を AC の座標（X=左, Y=上, Z=前）に直して読む。"""
+    import numpy as np
+    d = np.load(os.path.join(SCAN_DIR, name + ".npz"))
+    v, n = d["v"], d["n"]
+    pos = np.stack([v[:, 1], v[:, 2], v[:, 0]], 1)   # 車両座標 (+X 前, +Y 左, +Z 上) → AC
+    nrm = np.stack([n[:, 1], n[:, 2], n[:, 0]], 1)
+    uv = d["uv"].copy()
+    uv[:, 1] = 1 - uv[:, 1]                          # kn5 の v は上から下
+    return pos, nrm, uv, d["f"], str(d["mat"])
+
+
+def scan_preview(size=(1022, 575)):
+    """プレビュー画像: scan_model.py が描いた画像があればそれを、無ければ外板テクスチャを縮めたもの。"""
+    path = os.path.join(SCAN_DIR, "preview.jpg")
+    if os.path.exists(path):
+        return Image.open(path).convert("RGB").resize(size)
+    img = Image.new("RGB", size, (70, 80, 90))
+    paint = Image.open(os.path.join(SCAN_DIR, "paint.png")).convert("RGB")
+    paint.thumbnail((size[0], size[1]))
+    img.paste(paint, ((size[0] - paint.width) // 2, (size[1] - paint.height) // 2))
+    return img
+
+
+def build_scan(car_dir, car_id, spec, radius, tyre_width, rear_track):
+    """実車スキャンから作った scan_model/ を使う車体。"""
+    import json
+    from kn5_writer import ArrayMesh, split_arrays
+
+    with open(os.path.join(SCAN_DIR, "meta.json")) as f:
+        meta = json.load(f)
+    half_wb = spec["wheelbase"] / 2
+    half_track = spec["front_track"] / 2
+
+    base = {"ksAmbient": 0.4, "ksDiffuse": 0.5, "ksSpecular": 0.1, "ksSpecularEXP": 20,
+            "ksEmissive": 0.0, "ksAlphaRef": 0.0}
+    refl = {"fresnelC": 0.06, "fresnelEXP": 3.0, "fresnelMaxLevel": 0.45, "isAdditive": 0.0}
+    textures = {}
+    mats = {}
+    materials = []
+
+    def material(key, shader, props, image_bytes, tex_name, alpha_blend=False):
+        textures[tex_name] = image_bytes
+        mats[key] = len(materials)
+        materials.append(Material("hurosiki_" + key, shader, props, {"txDiffuse": tex_name}, alpha_blend=alpha_blend))
+
+    def scan_png(name):
+        with open(os.path.join(SCAN_DIR, name), "rb") as f:
+            return f.read()
+
+    # 塗装: 光沢のある青（映り込みあり）。内側: つや消しのカーボン。車内: スキャンの色
+    material("paint", "ksPerPixelReflection",
+             dict(base, ksAmbient=0.45, ksDiffuse=0.55, ksSpecular=0.35, ksSpecularEXP=50, **refl),
+             scan_png("paint.png"), "hurosiki_paint.png")
+    # カウルの内側のカーボンは光を返しにくい黒（車内写真のつや消しの CFRP）
+    material("carbon", "ksPerPixel", dict(base, ksAmbient=0.22, ksDiffuse=0.28, ksSpecular=0.06, ksSpecularEXP=15),
+             scan_png("carbon.png"), "hurosiki_carbon.png")
+    material("glass", "ksPerPixel", dict(base, ksAmbient=0.3, ksDiffuse=0.2, ksSpecular=0.8, ksSpecularEXP=120),
+             scan_png("glass.png"), "hurosiki_glass.png", alpha_blend=True)
+    material("cockpit", "ksPerPixel", dict(base, ksSpecular=0.05),
+             scan_png("cockpit.png"), "hurosiki_cockpit.png")
+    material("tyre", "ksPerPixel", dict(base, ksAmbient=0.3, ksDiffuse=0.35, ksSpecular=0.05),
+             _solid_png((22, 22, 22)), "hurosiki_tyre.png")
+    material("metal", "ksPerPixelReflection",
+             dict(base, ksAmbient=0.4, ksDiffuse=0.45, ksSpecular=0.8, ksSpecularEXP=80,
+                  **dict(refl, fresnelC=0.3, fresnelMaxLevel=0.7)),
+             _solid_png((200, 202, 205)), "hurosiki_metal.png")
+    material("spoke", "ksPerPixel", dict(base, ksSpecular=0.6, ksSpecularEXP=60),
+             _solid_png((185, 188, 192)), "hurosiki_spoke.png")
+    # 脚: 窓から日が差しても白っぽく光らないよう、拡散光を抑えて照り返しは無くす
+    material("legs", "ksPerPixel", dict(base, ksAmbient=0.28, ksDiffuse=0.30, ksSpecular=0.0, ksSpecularEXP=1),
+             _denim_png(), "hurosiki_legs.png")
+    material("shoes", "ksPerPixel", dict(base, ksAmbient=0.3, ksDiffuse=0.4, ksSpecular=0.15, ksSpecularEXP=30),
+             _solid_png(SHOE_COLOUR), "hurosiki_shoes.png")
+
+    def meshes(part):
+        pos, nrm, uv, tri, mat = _load_part(part)
+        out = []
+        for i, (p, n, t, f) in enumerate(split_arrays(pos, nrm, uv, tri)):
+            m = ArrayMesh("%s_%d" % (part, i), mats[mat], p, n, t, f)
+            if mat == "glass":
+                m.transparent = True
+                m.cast_shadows = False
+            if part == "cockpit":
+                m.cast_shadows = False
+            out.append(m)
+        return out, pos
+
+    root = Node(car_id)
+    body = root.add(Node("BODY"))
+    skin, skin_pos = meshes("skin")
+    for part in ("skin_inner", "skin_rim"):
+        body.children += meshes(part)[0]
+    body.children += skin
+    body.children += meshes("glass")[0]
+
+    wheels = {
+        "LF": (half_track, half_wb, 0.0, True),
+        "RF": (-half_track, half_wb, 0.0, True),
+        # 後輪は物理上2輪（極小トレッド）だが、見た目は中央の1輪だけ描く
+        "LR": (rear_track / 2, -half_wb, -rear_track / 2, True),
+        "RR": (-rear_track / 2, -half_wb, 0.0, False),
+    }
+    for key, (x, z, mesh_dx, visible) in wheels.items():
+        node = root.add(Node("WHEEL_" + key, (x, radius, z)))
+        if visible:
+            node.children += spoked_wheel("wheel_" + key, radius, tyre_width, mats, mesh_dx)
+        root.add(Node("SUSP_" + key, (x, radius, z)))
+
+    # 車内の物は車内視点（COCKPIT_HR）だけに置く。外からは窓越しに暗く見えるだけなので省く
+    # 車両座標 (+X 前, +Y 左, +Z 上) → AC (X=左, Y=上, Z=前)。DRIVEREYES はモデルの座標のまま
+    ex, ey, ez = DRIVER_EYE
+    eyes = (ey, ez, ex)
+    cockpit = (0.0, 0.30, -0.10)
+    hr = root.add(Node("COCKPIT_HR", cockpit, [Node("STEER_HR", (0.0, 0.05, 0.25))]))
+    cock_meshes = meshes("cockpit")[0]
+    for m in cock_meshes:
+        m.pos = m.pos - [[cockpit[0], cockpit[1], cockpit[2]]]
+    hr.children += cock_meshes
+    # ドライバーは AC では隠しているが、車内視点では膝が正面の開口の下側を遮るので脚だけ置く
+    hr.children += leg_meshes(mats, cockpit)
+    root.add(Node("COCKPIT_LR", cockpit, [Node("STEER_LR", (0.0, 0.05, 0.25))]))
+    write_kn5(os.path.join(car_dir, car_id + ".kn5"), root, materials, textures)
+
+    # コライダー: 外板の外接箱（地面に擦らないよう下面は少し上げる）
+    lo = skin_pos.min(0)
+    hi = skin_pos.max(0)
+    col_lo = (float(lo[0]), max(float(lo[1]), spec["ground_clearance"]) + 0.03, float(lo[2]))
+    col_hi = (float(hi[0]), float(hi[1]), float(hi[2]))
+    centre, size = write_collider(car_dir, col_lo, col_hi)
+
+    write_skin_and_ui(car_dir, "00_blue", scan_preview(), (20, 70, 200), (40, 170, 80))
+
+    return {
+        "z_nose": float(hi[2]),
+        "z_tail": float(lo[2]),
+        "collider_centre": centre,
+        "collider_size": size,
+        "cockpit": cockpit,
+        "eyes": eyes,
+        "skin": "00_blue",
+        "skin_name": "Blue",
+    }
+
+
 # ---------------------------------------------------------------- 出力
 
 def build(car_dir, car_id, spec, radius, tyre_width, rear_track):
-    """車両フォルダに kn5・影画像・スキンを書き出す。戻り値は他の ini で使う寸法。"""
+    """車両フォルダに kn5・影画像・スキンを書き出す。戻り値は他の ini で使う寸法。
+
+    scan_model/（scan_model.py が実車スキャンから作ったモデル）があればそれを使い、
+    無ければ仕様書の寸法から作った簡易形状にする。
+    """
+    if os.path.exists(os.path.join(SCAN_DIR, "meta.json")):
+        return build_scan(car_dir, car_id, spec, radius, tyre_width, rear_track)
+    return build_simple(car_dir, car_id, spec, radius, tyre_width, rear_track)
+
+
+def build_simple(car_dir, car_id, spec, radius, tyre_width, rear_track):
+    """仕様書の寸法から作った簡易形状の車体。"""
     shape = Shape(spec)
     half_wb = spec["wheelbase"] / 2
     half_track = spec["front_track"] / 2
@@ -340,40 +743,20 @@ def build(car_dir, car_id, spec, radius, tyre_width, rear_track):
     # コライダー（車体を包む箱。地面に擦らないよう下面は少し上げる）
     col_lo = (-spec["width"] / 2, spec["ground_clearance"] + 0.03, shape.z(1.0))
     col_hi = (spec["width"] / 2, spec["height"], shape.z_nose)
-    # Kunos 製と同じ「ルート → ノード → メッシュ」の階層にする（メッシュをルート直下に置くと AC が落ちる）
-    col_root = Node("FBX: collider.fbx", children=[
-        Node("collider", children=[box_mesh("collider", 0, col_lo, col_hi)])])
-    write_kn5(os.path.join(car_dir, "collider.kn5"), col_root, [Material("GL", "GL")])
-
-    # 影画像
-    shadow_image((512, 512), 28).save(os.path.join(car_dir, "body_shadow.png"))
-    for i in range(4):
-        shadow_image((64, 64), 6).save(os.path.join(car_dir, "tyre_%d_shadow.png" % i))
+    col_centre, col_size = write_collider(car_dir, col_lo, col_hi)
 
     # スキン（テクスチャを同名ファイルで置くと差し替えられる）
-    skin_dir = os.path.join(car_dir, "skins", "00_white")
-    os.makedirs(skin_dir, exist_ok=True)
+    skin_dir = write_skin_and_ui(car_dir, "00_white", side_view(spec, radius), (245, 245, 245), (0, 90, 200))
     body_texture().save(os.path.join(skin_dir, body_png))
-    side_view(spec, radius).save(os.path.join(skin_dir, "preview.jpg"), quality=90)
-    livery = Image.new("RGBA", (64, 64), (245, 245, 245, 255))
-    ImageDraw.Draw(livery).rectangle([0, 26, 64, 38], fill=(0, 90, 200, 255))
-    livery.save(os.path.join(skin_dir, "livery.png"))
-
-    # バッジ・ロゴ
-    badge = Image.new("RGB", (128, 128), (0, 90, 200))
-    bd = ImageDraw.Draw(badge)
-    bd.text((14, 34), "EMC", font=_font(44), fill=(255, 255, 255))
-    bd.text((12, 86), "HUROSIKI", font=_font(18), fill=(255, 255, 255))
-    os.makedirs(os.path.join(car_dir, "ui"), exist_ok=True)
-    badge.save(os.path.join(car_dir, "ui", "badge.png"))
-    badge.save(os.path.join(car_dir, "logo.png"))
 
     return {
         "z_nose": shape.z_nose,
         "z_tail": shape.z(1.0),
-        "collider_centre": tuple((col_lo[k] + col_hi[k]) / 2 for k in range(3)),
-        "collider_size": tuple(col_hi[k] - col_lo[k] for k in range(3)),
+        "collider_centre": col_centre,
+        "collider_size": col_size,
         "cockpit": cockpit,
+        "skin": "00_white",
+        "skin_name": "White",
     }
 
 

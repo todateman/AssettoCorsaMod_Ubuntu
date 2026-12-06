@@ -2,8 +2,9 @@
 
 ホンダエコマイレッジチャレンジ参戦車両 **HUROSIKI（2025年仕様）** を Assetto Corsa で走らせるための車両 MOD（`emc_hurosiki`）です。
 車体寸法は仕様書、加速・惰行・燃費は **モビリティリゾートもてぎ オーバルコースの実走ログ** から同定しています。
+外観は **実車の 3D スキャン** から作った滑らかな外板・窓・車内です（`scan_model/`）。
 
-3D モデル・物理データはすべてスクリプトで生成します。Blender や KsEditor は不要です。
+3D モデル・物理データはすべてスクリプトで生成します。KsEditor は不要です（Blender は確認用の描画にだけ使います）。
 
 ## 構成
 
@@ -15,13 +16,17 @@
 | `tools/build_car.py` | `params.json` から車両フォルダ一式を `build/` に生成（走行抵抗違いの 3 車両） |
 | `tools/make_strategy.py` | AC のコース標高から走行支援の設定（頂上の止め時の速度表）を作り、机上で 8 周走らせて確認 |
 | `tools/hide_driver.py` | ドライバーモデルを見えなくする（姿勢ファイルとアニメーションの書き換え） |
-| `tools/build_model.py` | 仕様書の寸法から車体・車輪の 3D モデル（kn5）とテクスチャを生成 |
+| `tools/build_model.py` | 車体・スポーク車輪の 3D モデル（kn5）を組み立てる。`scan_model/` があればそれを、無ければ仕様書の寸法から作る簡易形状を使う |
+| `tools/scan_model.py` | 実車スキャン（`ac_mirror/`・`driver_view_legs/`）から外板・窓・車内を作り `scan_model/` に書き出す（下記） |
+| `tools/scan_skin.py` | 外板の当てはめ（断面スプラインのロフトを、スキャンの点群へ変形 ICP で合わせる） |
+| `tools/render_kn5.py` | kn5 を Blender で描いて確認する（外観・車内視点・選択画面のプレビュー） |
+| `scan_model/` | スキャンから作ったモデル（部品ごとの頂点データ `*.npz`、テクスチャ `*.png`、寸法と窓の情報 `meta.json`、プレビュー） |
 | `tools/kn5_writer.py` / `kn5_reader.py` | kn5 ファイルの書き出し / 構造確認 |
 | `tools/compare_ac_log.py` | AC 内で記録した走行ログを実走同定値と比較し、合わせ込み倍率を提案 |
 | `ac_app/emc_logger/` | AC 内アプリ。加速・停止の合図（走行支援）、制限時間の表示（広島コース）、走行ログ記録、燃費（km/L）表示 |
 | `install.sh` | 車両とアプリを AC に配置 |
 
-必要なもの: `python3` と `Pillow`（画像生成用）。それ以外は標準ライブラリのみです。
+必要なもの: `python3` と `Pillow`（画像生成用）、`numpy`（スキャンモデルの組み込み用）。それ以外は標準ライブラリのみです。
 
 ## 使い方
 
@@ -178,8 +183,40 @@ AC の物理（特にタイヤの転がり抵抗とオートクラッチ）が�
 | 燃料 | 1 回転あたりの噴射量は回転数で変わる | 回転数に比例（AC の標準モデル）。係数は加速全体の平均で合わせている |
 | 燃料の量 | 180 ml | AC は燃料をリットル整数で扱い、0.18 L だと 0 に丸められてエンジンが止まる。そのため AC の「1 L」を 1 ml とみなし、搭載 180・比重 0.00074・消費量 1000 倍としている（燃料計・セットアップ・ピットの数値は ml と読む） |
 | エンジン音 | 単気筒 50 cc | 導入済み車両（abarth500）の音を流用 |
-| ドライバー | カウル内に寝そべる | 非表示（姿勢ファイルを書き換えて地面下に配置） |
-| 外観 | — | 仕様書の全長・全幅・全高・軸距・トレッドに合わせた簡易形状 |
+| ドライバー | カウル内に寝そべる | 非表示（姿勢ファイルを書き換えて地面下に配置）。車内視点で見える脚だけ車体モデルに含める |
+| 外観 | — | 実車スキャンから作った外板・窓・車内（下記「スキャンからの車体モデル」）。車輪は 20 インチのスポーク車輪を寸法から生成 |
+
+## スキャンからの車体モデル
+
+`scan_model/` は、実車を撮影して作った 3D データ（`result_v8/ac_mirror/` のカウル `body.obj`・シャシー `cockpit.obj` と、
+`driver_view_legs/` の目の位置）から `tools/scan_model.py` が作ります。スキャンそのままでは表面が凸凹で穴も多いため、次のように作り直しています。
+
+- **外板**: 前後 150 か所の断面ごとに、左右対称の 3 次 B スプライン（下面中央 → 側面 → 上面中央）を当てはめ、前後方向にもなめらかにつないだ 1 枚の面にする。
+  スキャンの点群には、曲げの強さを罰則にした変形 ICP で、粗い形（制御点 12）から細かい形（40）へ順に合わせる。裏打ちの層や車内の物に引っ張られないよう、外側の点だけを重く見る。スキャンとのずれは中央値で約 3 mm
+- **色**: 外板の各画素からスキャンの外側の層へ光線を当てて色を写し、写らなかった所は周りの色で埋める（4096×2048）
+- **窓**: スキャンで面が抜けている所（左右とも抜けている所）を窓とみなし、凸多角形に整えて外板から切り抜く。前の風防は形（車体前部の上向きの面）から決める。窓は半透明のガラス
+- **カウルの内側**: 外板を 3 mm 内側へずらした裏面（光を返しにくい、つや消しの黒いカーボン）と、窓・車輪の開口の縁
+- **ドライバーの脚**: ドライバー搭乗時のスキャン（`merged/chassis2.ply`）の寸法に合わせた太もも・すね・靴（`tools/build_model.py` の `LEG_PATH`）。色は濃い紺色のジーンズ（日が当たっても光らないよう照り返しなし）。
+  ドライバー自体は隠しているが、車内視点では膝が正面の開口の前端を一部遮るので脚だけ置く。膝の頂部の高さは、車内写真の膝の写り方に合わせて 0.30 m（スキャンでは 0.335 m）
+- **車内**: シャシーの点群を距離場にしてから面を作り直し（穴埋め・平滑化・間引き）、外板の内側にある物だけを残す。車内の物は `COCKPIT_HR` に置くので、近くから見たときだけ描かれる
+- **風防**: ポッドの間の斜面の台形（前の縁 x=0.89 m・半幅 0.15 m、後ろの縁 x=0.61 m・半幅 0.12 m）。前後の位置はスキャンの中心線の穴、幅は外観写真と車内写真から決めた（`tools/scan_model.py` の `WINDSHIELD`）
+- **視点**: `DRIVEREYES=0, 0.373, 0.131`（地面から 0.373 m、ホイールベース中点の 0.131 m 前。`tools/build_model.py` の `DRIVER_EYE`）。
+  前後は AC 上で合わせた位置。高さは、運転姿勢で顔の前に構えて撮った車内写真から求めた。写真に写った前輪のリムの弧・カウル前端の中央・水平線（遠くの車の接地位置）から、
+  カメラの位置（前後 0.28 m、高さ 0.383 m）・向き（上へ 3.8°）・画角（横 86°）を最小二乗で求め（残差 約 3 px）、その視線上で前後 0.131 m の点を目の位置とした
+
+作り直すとき（スキャンを撮り直したとき）は次のとおりです。外板の当てはめに `numpy`・`scipy`・`opencv-python-headless`・`open3d`・`xatlas`・`scikit-image` が要るので、仮想環境で実行してください。
+
+```bash
+python3 -m venv ~/venv-scan && ~/venv-scan/bin/pip install numpy scipy scikit-image open3d xatlas opencv-python-headless
+~/venv-scan/bin/python tools/scan_model.py ~/scans/hurosiki/result_v8      # 約 2〜3 分
+python3 tools/build_car.py
+blender -b -P tools/render_kn5.py -- build/emc_hurosiki/emc_hurosiki.kn5 /tmp/hurosiki_render   # 確認（任意）
+cp /tmp/hurosiki_render/preview.jpg scan_model/preview.jpg && ./install.sh --build              # プレビューを差し替えるとき
+```
+
+`build_car.py`（`build_model.py`）自体は `numpy` があれば動きます。`scan_model/` を消すと、仕様書の寸法から作る以前の簡易形状に戻ります。
+
+窓の位置や開口の範囲は `tools/scan_model.py` の先頭の定数（`SIDE_WINDOW_ZONE`、`WINDSHIELD`、`FRONT_WHEEL_OPENING` など）で変えられます。
 
 ## 不確かな点
 
@@ -194,5 +231,5 @@ AC の物理（特にタイヤの転がり抵抗とオートクラッチ）が�
 2. `python3 tools/analyze_log.py <ログCSV>` を実行する（列名は `tools/emc_common.py` の `COL` を参照）
 3. `./install.sh --build`
 
-外装の色やラインは `tools/build_model.py` の `body_texture()` を変更するか、
-`content/cars/emc_hurosiki/skins/00_white/hurosiki_body.png` を描き換えると変えられます。
+外装の色や模様は `scan_model/paint.png`（外板のテクスチャ）を描き換えて `./install.sh --build` すると変えられます。
+AC 側だけで変えるときは、同じ名前の画像を `content/cars/emc_hurosiki/skins/00_blue/hurosiki_paint.png` に置きます。
