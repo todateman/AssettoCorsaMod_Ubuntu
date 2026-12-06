@@ -458,7 +458,7 @@ LEG_PATH = [  # (x, 中心の高さ z, 横の半径, 縦の半径)
     (1.20, 0.125, 0.038, 0.040),   # 足首
 ]
 FOOT = dict(x=1.25, z=0.125, rx=0.055, ry=0.048, rz=0.065)  # 靴（つま先は上向き）
-LEG_COLOUR = (26, 34, 56)      # 濃い紺色のジーンズ
+LEG_COLOUR = (22, 29, 48)      # 濃い紺色のジーンズ
 SHOE_COLOUR = (30, 30, 32)
 
 
@@ -502,7 +502,8 @@ def leg_meshes(mats, offset):
                 c, s_ = math.cos(t), math.sin(t)
                 p = (x + nx * rz * c, y0 + ry * s_, z + nz * rz * c)
                 n = (nx * c / rz, s_ / ry, nz * c / rz)
-                ring.append(legs.add_vertex(p, n, (k / seg, i / len(path))))
+                # 織り目は約 5 cm ごとに繰り返す（周方向 8 回、長さ方向 20 回）
+                ring.append(legs.add_vertex(p, n, (8 * k / seg, 20 * i / len(path))))
             rings.append(ring)
         for i in range(len(rings) - 1):
             for k in range(seg):
@@ -537,7 +538,7 @@ def _denim_png(size=64):
     px = img.load()
     for y in range(size):
         for x in range(size):
-            k = 1.0 + (0.12 if (x + y) % 4 < 2 else -0.08) + 0.04 * math.sin(x * 1.7 + y * 0.9)
+            k = 1.0 + (0.06 if (x + y) % 4 < 2 else -0.04) + 0.03 * math.sin(x * 1.7 + y * 0.9)
             px[x, y] = tuple(min(255, int(c * k)) for c in LEG_COLOUR)
     return png_bytes(img)
 
@@ -616,7 +617,7 @@ def build_scan(car_dir, car_id, spec, radius, tyre_width, rear_track):
     material("spoke", "ksPerPixel", dict(base, ksSpecular=0.6, ksSpecularEXP=60),
              _solid_png((185, 188, 192)), "hurosiki_spoke.png")
     # 脚: 窓から日が差しても白っぽく光らないよう、拡散光を抑えて照り返しは無くす
-    material("legs", "ksPerPixel", dict(base, ksAmbient=0.28, ksDiffuse=0.30, ksSpecular=0.0, ksSpecularEXP=1),
+    material("legs", "ksPerPixel", dict(base, ksAmbient=0.26, ksDiffuse=0.26, ksSpecular=0.0, ksSpecularEXP=1),
              _denim_png(), "hurosiki_legs.png")
     material("shoes", "ksPerPixel", dict(base, ksAmbient=0.3, ksDiffuse=0.4, ksSpecular=0.15, ksSpecularEXP=30),
              _solid_png(SHOE_COLOUR), "hurosiki_shoes.png")

@@ -246,7 +246,8 @@ def game_pids():
         if d.isdigit():
             try:
                 if os.stat("/proc/" + d).st_uid == os.getuid() and open("/proc/%s/comm" % d).read().strip() in (
-                        "acs.exe", "AssettoCorsa.ex", "AssettoCorsa.exe", "Content Manage"):
+                        "acs.exe", "AssettoCorsa.ex", "AssettoCorsa.exe", "Content Manage",
+                        "AssettoCorsa.up"):  # AssettoCorsa.exe に置いた Content Manager が更新用の名前で動いているとき
                     out.add(int(d))
             except OSError:
                 pass
