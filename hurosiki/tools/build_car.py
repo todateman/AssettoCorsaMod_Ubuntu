@@ -418,7 +418,9 @@ def build_variant(p, var):
         ("CAMERA_2", [("POSITION", vec(0, 0.6, 1.0)), ("FORWARD", vec(0, -0.1, -0.99)), ("UP", vec(0, 0.99, -0.1)),
                       ("FOV", 60), ("EXPOSURE", 30), ("EXTERNAL_SOUND", 1)]),
     ])
-    files["dash_cam.ini"] = ini([("DASH_CAM", [("POS", vec(0, 0.45, -0.2)), ("EXP", 30)])])
+    # ダッシュカムの視点 = 実車のカウル上カメラ。車両座標 (+X 前, +Y 左, +Z 上) → AC (X=左, Y=上, Z=前)
+    cx, cy, cz = build_model.COWL_CAMERA
+    files["dash_cam.ini"] = ini([("DASH_CAM", [("POS", vec(cy, cz, cx), "カウル上カメラのレンズの位置"), ("EXP", 30)])])
     files["escmode.ini"] = ini([("SETTINGS", [("POSITION", vec(0, 1.0, 3.5)), ("FOV", 45)])])
     files["lights.ini"] = ini([("HEADER", [("VERSION", 3), ("FLASHING_BLINK_TIME", 0.2), ("FLASHING_REPEAT", 1),
                                            ("NO_LIGHT_SWITCH", 1)])])

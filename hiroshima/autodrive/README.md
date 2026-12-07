@@ -88,6 +88,7 @@ python3 run_ac.py data/plan_baseline.json runs/baseline --report 120            
 - 他の重い処理と同時に走らせないでください（AC が「CPU OCCUPANCY」の警告を出し、操縦が遅れます）。
 - `--vr` を付けると、`ac_launch_vr.sh` と同じ設定で、VR（Meta Quest + WiVRn）で描画します。先に WiVRn を起動して Quest をつないでおきます。画面のウィンドウにはヘッドセットの映像の写しが出るので、`--record` ではそれを録画します。
   音は中継用の出力 `ac_record` に出して録画し、そこからヘッドセット（`wivrn.sink`）へ流します。`wivrn.sink` のモニターは無音で、録画に使えないためです。終了時に既定の出力を元に戻し、`ac_record` を片付けます。
+- `--camera cowl` を付けると、運転者の目ではなく、HUROSIKI のカウル上カメラ（車のダッシュカム）の視点で走らせます。走行画面に入ってから F1 を 4 回送って切り替え（追跡 → 遠い追跡 → ボンネット → バンパー → ダッシュカム）、切り替えた直後の画面を `camera.png` に撮ります。ダッシュカムは下へ向けられないので、FOV を縦 62° に広げて撮ります。実車のカメラの見え方（下へ 8.0°、横 70.9°・縦 40.9°）には、`hurosiki/tools/cowl_view.py` で直します（[hurosiki/README.md](../../hurosiki/README.md#カウル上カメラダッシュカム)）。
 - 自動運転では Custom Shaders Patch（CSP）を読み込みません。CSP を有効にした短い走行（約 390 m）との差は、時間 0.05%・燃料 0.07% でした。
 
 ## しくみ

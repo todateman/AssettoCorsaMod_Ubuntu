@@ -10,7 +10,7 @@ import ac
 import acsys
 
 DIR = os.path.dirname(os.path.abspath(__file__))
-S = {"t": 0.0, "n": 0, "fuel": 0.0, "dist": 0.0, "k": 3.503e-5, "lim": 5500.0, "app": None, "f": None, "log": None, "wait": 0.0}
+S = {"t": 0.0, "n": 0, "fuel": 0.0, "dist": 0.0, "k": 3.503e-5, "lim": 5500.0, "app": None, "f": None, "log": None, "wait": 0.0, "cam": 0.0}
 
 
 def acMain(version):
@@ -54,7 +54,12 @@ def acUpdate(dt):
         S["wait"] += dt
         if S["wait"] > 0.5:
             S["wait"] = 0.0
-            if ac.getCameraMode() != acsys.CM.Cockpit:
+            if S["cam"] == 4:
+                # カウル上カメラ（ドライブ用カメラのダッシュカム）。ドライブ用カメラのどれにするかは、
+                # run_ac.py が F1 キーで選ぶ
+                if ac.getCameraMode() != acsys.CM.Drivable:
+                    ac.setCameraMode(acsys.CM.Drivable)
+            elif ac.getCameraMode() != acsys.CM.Cockpit:
                 ac.setCameraMode(acsys.CM.Cockpit)
         out = ac.getCarState(0, acsys.CS.LapTime)
         body = "%d %.4f %.4f %.1f %.3f %.3f %.4f %d %.4f %.4f %.4f %.6f %.6f %.6f %.7f %d %.6f %.3f %.0f" % (
