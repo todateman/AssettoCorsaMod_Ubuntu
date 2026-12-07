@@ -362,6 +362,7 @@ DRIVER_EYE = (0.131, 0.0, 0.373)
 COWL_CAMERA = (-0.208, 0.004, 0.553)
 COWL_CAMERA_ANGLES = (-0.71, -8.03, 1.20)   # yaw（左が正）・pitch（上が正）・roll（カメラの上が右へ傾くのが正）[deg]
 COWL_CAMERA_FOV = (70.9, 40.9)              # 横・縦の画角 [deg]（樽型の歪みは軽いので、透視投影の画角として扱う）
+COWL_CAMERA_LENS = (1475.0, 0.2219, -0.2295)  # 1920x1080 での焦点距離 [px] と歪み k1・k2（Kannala-Brandt）
 
 
 def _ring_mesh(mesh, centre_r, half_r, half_w, nu, nv, ex=1.0):
@@ -682,6 +683,71 @@ def _copy_car_extension(car_dir):
         out.write(_raindrop_sprite_png())
 
 
+# 外板の色。スキャンのテクスチャは青が水色寄り（色相 208°）で、上面の黄色い帯は映り込みで白く飛んでいる。
+# 実車の車載動画（曇りの日、空はほぼ無彩色に写る）では、青は色相 235° の濃い青、黄色は色相 65° の蛍光ぎみの黄色。
+# そこで、スキャンの青をこの青に置き換え、動画から拾った所（scan_model/paint_video.png、tools/paint_from_video.py）を塗る
+PAINT_BLUE = (32, 41, 158)       # 塗装の青（AC の下地の色。映り込みが乗るので、映像の色より濃く鮮やかにしてある）
+PAINT_YELLOW = (199, 209, 84)    # 黄色い帯
+SCAN_BLUE_HUE = (0.47, 0.75)     # スキャンのテクスチャで「青」とみなす色相の範囲（水色・青緑の埋め色を含む。緑の唐草は含まない）
+# 上面の中心の帯（UV の u の範囲 = 頭の後ろ x≈-1.0 m から風防 x≈0.6 m、v は 0.5 からの幅）。スキャンでは
+# 映り込みが白いすじになっている。車載動画で見える範囲は青と黄色だけなので、ここの白っぽい画素は青にする
+TOP_CLEAN = ((0.15, 0.68), 0.07)
+
+
+def _rgb_to_hsv(a):
+    import numpy as np
+    mx, mn = a.max(-1), a.min(-1)
+    d = mx - mn + 1e-9
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    h = np.where(mx == r, ((g - b) / d) % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) / 6
+    return h, np.where(mx > 0, (mx - mn) / (mx + 1e-9), 0), mx
+
+
+def _hsv_to_rgb(h, s, v):
+    import numpy as np
+    i = np.floor(h * 6) % 6
+    f = h * 6 - np.floor(h * 6)
+    p, q, t = v * (1 - s), v * (1 - s * f), v * (1 - s * (1 - f))
+    out = np.zeros(h.shape + (3,))
+    for k, (r, g, b) in enumerate(((v, t, p), (q, v, p), (p, v, t), (p, q, v), (t, p, v), (v, p, q))):
+        m = i == k
+        out[m] = np.stack([r[m], g[m], b[m]], -1)
+    return out
+
+
+def paint_texture():
+    """外板のテクスチャ: スキャンの青を実車の青に置き換え、動画から拾った黄色い帯と青を塗る。"""
+    import numpy as np
+    img = np.asarray(Image.open(os.path.join(SCAN_DIR, "paint.png")).convert("RGB"), dtype=np.float64) / 255
+    h, s, v = _rgb_to_hsv(img)
+    th, ts, tv = _rgb_to_hsv(np.array(PAINT_BLUE, dtype=np.float64) / 255)
+    lo, hi = SCAN_BLUE_HUE
+    # 青の範囲の中は置き換え、範囲の端 0.03 は元の色へなめらかに戻す。白っぽい所（彩度の低い所）は弱める
+    w = np.clip(np.minimum(h - lo, hi - h) / 0.03, 0, 1) * np.clip((s - 0.12) / 0.15, 0, 1)
+    # スキャンの青は、写った所の鮮やかな青と、写らなかった所を埋めたくすんだ青緑とで明るさ・彩度の幅が大きい。
+    # 中央値を塗装の青に合わせ、ばらつきは 0.3 乗に縮める（スキャンの陰影の焼き込みも弱まる）
+    core = w > 0.99
+    s50 = np.median(s[core]) if core.any() else ts
+    v50 = np.median(v[core]) if core.any() else tv
+    new = _hsv_to_rgb(np.full_like(h, th), np.clip(ts * (np.maximum(s, 1e-3) / s50) ** 0.3, 0, 1),
+                      np.clip(tv * (np.maximum(v, 1e-3) / v50) ** 0.3, 0, 1))
+    out = img * (1 - w[..., None]) + new * w[..., None]
+    (u0, u1), dv = TOP_CLEAN
+    hh, ww = h.shape
+    uu = (np.arange(ww) + 0.5) / ww
+    vv = 1 - (np.arange(hh) + 0.5) / hh
+    band = ((uu > u0) & (uu < u1))[None, :] & (np.abs(vv - 0.5) < dv)[:, None]
+    white = band * np.clip((0.35 - s) / 0.1, 0, 1) * np.clip((v - 0.45) / 0.1, 0, 1)
+    out = out * (1 - white[..., None]) + np.array(PAINT_BLUE) / 255 * white[..., None]
+    path = os.path.join(SCAN_DIR, "paint_video.png")
+    if os.path.exists(path):
+        mask = np.asarray(Image.open(path).convert("RGB").resize(out.shape[1::-1], Image.BILINEAR), dtype=np.float64) / 255
+        for ch, col in ((2, PAINT_BLUE), (0, PAINT_YELLOW)):
+            a = mask[..., ch:ch + 1]
+            out = out * (1 - a) + np.array(col) / 255 * a
+    return png_bytes(Image.fromarray((out * 255 + 0.5).astype(np.uint8)))
+
+
 def scan_preview(size=(1022, 575)):
     """プレビュー画像: scan_model.py が描いた画像があればそれを、無ければ外板テクスチャを縮めたもの。"""
     path = os.path.join(SCAN_DIR, "preview.jpg")
@@ -723,7 +789,7 @@ def build_scan(car_dir, car_id, spec, radius, tyre_width, rear_track):
     # 塗装: 光沢のある青（映り込みあり）。内側: つや消しのカーボン。車内: スキャンの色
     material("paint", "ksPerPixelReflection",
              dict(base, ksAmbient=0.45, ksDiffuse=0.55, ksSpecular=0.35, ksSpecularEXP=50, **refl),
-             scan_png("paint.png"), "hurosiki_paint.png")
+             paint_texture(), "hurosiki_paint.png")
     # カウルの内側のカーボンは光を返しにくい黒（車内写真のつや消しの CFRP）
     material("carbon", "ksPerPixel", dict(base, ksAmbient=0.22, ksDiffuse=0.28, ksSpecular=0.06, ksSpecularEXP=15),
              scan_png("carbon.png"), "hurosiki_carbon.png")
@@ -825,7 +891,7 @@ def build_scan(car_dir, car_id, spec, radius, tyre_width, rear_track):
     col_hi = (float(hi[0]), float(hi[1]), float(hi[2]))
     centre, size = write_collider(car_dir, col_lo, col_hi)
 
-    write_skin_and_ui(car_dir, "00_blue", scan_preview(), (20, 70, 200), (40, 170, 80))
+    write_skin_and_ui(car_dir, "00_blue", scan_preview(), PAINT_BLUE, PAINT_YELLOW)
 
     return {
         "z_nose": float(hi[2]),
