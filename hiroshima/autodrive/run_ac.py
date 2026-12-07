@@ -34,6 +34,7 @@ KEEP = ("race.ini", "video.ini", "controls.ini", "python.ini", "assists.ini", "g
 EMC_DIR = os.path.join(AC, "apps/python/emc_logger")
 SAVED_STRATEGY = "emc_strategy__"   # 退避した EMC Logger の設定（後ろに元のファイル名を付ける）
 VIEW_DIR = os.path.join(CFG, "cars/emc_hurosiki")     # 視点の設定。元は無いので、終わったら消す
+COWL_FOV = 62      # カウル上カメラで撮るときの縦の画角 [deg]（下へ 8.0°・縦 40.9° の範囲が入る 57° に、傾きの余裕を足した値）
 BACKUP = os.path.join(HERE, "cfg_backup")     # 中断しても次回の起動時に戻せるよう、消えない場所に置く
 
 
@@ -143,7 +144,7 @@ def use_emc_logger(plan_path, plan):
                           (("POSX", 16), ("POSY", 176), ("VISIBLE", 1), ("BLOCKED", 1), ("SCALE", 0.8))})
 
 
-def write_cfg(plan, vr=False):
+def write_cfg(plan, vr=False, camera="driver"):
     write_race(plan)
     # VR では OpenVR で描画し、画面のウィンドウはヘッドセットの映像の写し（録画はこれを撮る）
     edit("video.ini", {("CAMERA", "MODE"): "OPENVR" if vr else "DEFAULT", ("VIDEO", "FULLSCREEN"): 0, ("VIDEO", "WIDTH"): 1920,
@@ -172,7 +173,9 @@ def write_cfg(plan, vr=False):
     open(os.path.join(VIEW_DIR, "view.ini"), "w").write(
         "[DRIVER_EYES_POSITION]\nDRIVEREYES=%s\n\n[CAMERA]\nON_BOARD_PITCH_ANGLE=%s\n" % (
             ",".join("%.4f" % v for v in plan["eye"]), plan["eye_pitch"]))
-    edit("camera_onboard.ini", {("MODE", "FOV"): plan["fov"]})
+    # ダッシュカムの画角も、車内視点と同じこの FOV（縦）になる。ダッシュカムは下へ向けられないので、
+    # カウル上カメラでは実車のカメラ（下へ 8.0°、縦 40.9°）の写る範囲がすべて入る広さにする
+    edit("camera_onboard.ini", {("MODE", "FOV"): COWL_FOV if camera == "cowl" else plan["fov"]})
     edit("camera_onboard.ini", {("GFORCES", "MIX"): "0,0,0", ("SHAKE", "SCALE"): "0,0,0"})
 
 
@@ -277,6 +280,8 @@ def main():
     ap.add_argument("--report", type=float, default=10, help="経過を表示する間隔 [s]")
     ap.add_argument("--vr", action="store_true", help="WiVRn（Meta Quest）の VR で走らせる（ac_launch_vr.sh と同じ設定）")
     ap.add_argument("--shots", default="", help="静止画を撮る時刻 [s]（走行開始から、カンマ区切り）")
+    ap.add_argument("--camera", choices=("driver", "cowl"), default="driver",
+                    help="視点。driver = 運転者の目（既定）、cowl = カウル上カメラ（車のダッシュカム）")
     a = ap.parse_args()
     if subprocess.run(["pgrep", "-x", "steam"], capture_output=True).returncode:
         sys.exit("Steam を起動してください")
@@ -298,13 +303,13 @@ def main():
     try:
         if a.vr:
             vr_audio_on()
-        write_cfg(plan, a.vr)
+        write_cfg(plan, a.vr, a.camera)
         if a.emc_logger:
             use_emc_logger(a.plan, plan)
         shutil.rmtree(APP_DST, ignore_errors=True)
         shutil.copytree(APP_SRC, APP_DST)
         with open(os.path.join(APP_DST, "app.cfg"), "w") as f:
-            f.write("k=%r\nlim=%r\n" % (plan["consumption"], plan["limiter"]))
+            f.write("k=%r\nlim=%r\ncam=%d\n" % (plan["consumption"], plan["limiter"], 4 if a.camera == "cowl" else 0))
         proc = launch(a.vr)
         ok = drive(a, plan, proc)
         print("結果:", "完走" if ok else "未完走")
@@ -409,6 +414,16 @@ def drive(a, plan, proc):
     shot(os.path.join(a.out, "ready.png"))
     if not s or s["gear"] != 2:
         return False
+    if a.camera == "cowl":
+        # 走行画面に入ると追跡カメラ（ドライブ用カメラの 0 番）になる。F1 は 追跡 → 遠い追跡 → ボンネット →
+        # バンパー → ダッシュカム の順に切り替えるので、4 回押してダッシュカム（この車ではカウル上カメラ）にする
+        for _ in range(4):
+            if not focus_game():
+                print("AC のウィンドウが前面にならないので、視点を切り替えられません")
+                return False
+            xdo("key", "F1")
+            time.sleep(0.5)
+        shot(os.path.join(a.out, "camera.png"))
     if a.record:
         a.rec = start_record(os.path.join(a.out, "raw.mkv"))
         time.sleep(4)
