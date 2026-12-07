@@ -24,3 +24,6 @@ __pycache__/
 # hid-tmff2 のソース（t248/install_ffb_driver.sh で取得する）
 t248/build/
 hurosiki/print/
+# 実走の再現（Real2Sim）の生成物（導入済みのコース MOD と実走ログから作る。MOD の設定の写しや大会のログを含むので配布しない）
+real2sim/build/
+real2sim/runs/

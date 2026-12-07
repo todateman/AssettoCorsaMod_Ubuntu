@@ -46,11 +46,14 @@ class Driver:
         self.lateral = 0.0
         self.events = []
         self.engine = emc_cues.CueEngine(plan["strategy"]) if plan.get("mode") == "strategy" else None
+        self.brake = 0.0
 
     def locate(self, s):
         N, x, z = self.N, s["x"], s["z"]
         if self.idx is None:
-            rng = range(N)
+            # 周回しないルート（plan["open"]、実走の再生）は同じ場所を何度も通るので、出発点の近くだけを探す
+            s0 = self.p["start_station"]
+            rng = range(max(0, s0 - 30), min(N, s0 + 60)) if self.p.get("open") else range(N)
         else:
             rng = range(self.idx - 5, self.idx + 26)
         i = min(rng, key=lambda k: (self.x[k % N] - x) ** 2 + (self.z[k % N] - z) ** 2) % N
@@ -120,6 +123,13 @@ class Driver:
 
     def throttle(self, s, t):
         p, kmh = self.p, s["kmh"]
+        if p["mode"] == "replay":
+            # 実走の再生: 走行開始からの時刻で、アクセル（全開か全閉）とブレーキを実走の時刻表どおりに操作する
+            r = p["replay"]
+            self.gas = 1 if any(a <= t < b for a, b in r["gas"]) else 0
+            self.brake = r["brake_value"] if any(a <= t < b for a, b in r["brake"]) else 0.0
+            self.burst = sum(1 for a, _ in r["gas"] if a <= t)
+            return
         if p["mode"] in ("cues", "strategy"):
             if self.engine:     # EMC Logger の合図（頂上・下りの設定を含む）。加速の合図か、止める速度に達していなければ踏む
                 code, _ = self.engine.update(s["spline"] * p["strategy"]["lap_m"], kmh, self.gas > 0)

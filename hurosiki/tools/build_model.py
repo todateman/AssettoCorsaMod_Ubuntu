@@ -621,7 +621,10 @@ def _raindrop_normal_png(size=1024, seed=7, flatness=0.35):
     gy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) / 2
     n = np.dstack([-gx, -gy, np.ones_like(h)])
     n /= np.linalg.norm(n, axis=2, keepdims=True)
-    return png_bytes(Image.fromarray(((n * 0.5 + 0.5) * 255).astype(np.uint8)))
+    # アルファは 0。CSP の無い AC の ksPerPixelNM は、この法線マップのアルファで層の不透明さを決めるらしく、
+    # 255 のままだと水膜の層が白い板になって窓の外が見えなくなる（CSP では rain_film.lua が描き直すので関係しない）
+    rgba = np.dstack([(n * 0.5 + 0.5) * 255, np.zeros_like(h)]).astype(np.uint8)
+    return png_bytes(Image.fromarray(rgba, "RGBA"))
 
 
 def _inward_tris(glass, eyes):

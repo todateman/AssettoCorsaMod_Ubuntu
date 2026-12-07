@@ -1,0 +1,156 @@
+{
+  "_comment": "Honda エコマイレッジチャレンジ 2026 全国大会（2026-10-25、モビリティリゾートもてぎ オーバルコース、CN グループⅣ 決勝）の実走を、Assetto Corsa で再現する設定",
+  "track_id": "emc_motegi_oval",
+  "name": "Motegi Oval (Eco Mileage 2026)",
+  "car": "emc_hurosiki",
+  "media_dir": "~/Videos/emc_motegi_oval_2026/src",
+  "log": "LOG0672_燃料消費量燃費補正済.CSV",
+  "source": {
+    "_comment": "元にするコース MOD（assettocorsamods.io の tochigi_racing_ring、作者 Mitja Bonca）のオーバル。MOD のファイルは変更・複製せず、kn5 はシンボリックリンクで参照する。surfaces は物理メッシュとして読む路面の種別",
+    "track": "tochigi_racing_ring",
+    "layout": "circuit_oval",
+    "layout_kn5": "tochigi_oval.kn5",
+    "physics_kn5": [
+      "tochigi_physical.kn5"
+    ],
+    "surfaces": [
+      "ROAD",
+      "PITLANE",
+      "RUNOFF",
+      "JGTC"
+    ]
+  },
+  "lane": {
+    "_comment": "走るライン。コースウォーク（2026-10-24、motegi_course_walk_20261024.md の D）で歩測した『内側の白線 → 走るライン』と『内側の白線 → バンクの始まり』から、走るラインはバンクの始まりの何 m 内側か（inside_of_bank_m）を区間ごとに決める。スタート直線 8.4−1.8 = 6.6 m、1 つ目のカーブ 4.8−1.8 = 3.0 m、バックストレート 5.4−2.4 = 3.0 m、2 つ目のカーブ 4.2−1.8 = 2.4 m。AC のコースでは内側の平らな車線の幅が実コースと違う（カーブで約 9 m、実コースは 4〜5 m）ので、白線ではなくバンクの始まりを基準にする。ただしメインストレート（スタート直線）は、MOD の断面の平らな部分が実コースのピットレーンにあたり、バンクの始まりが実コースと対応しないので、GPS の軌跡の当てはめが最もよく合う値（バンクの始まりの 16 m 外側。−14〜−18 m で残差はほぼ同じ）にする（register.py --search-main）。points は MOD の AI ラインの距離 [m] と、その位置の値（間は線形補間）。bank_slope はバンクとみなす横断勾配",
+    "points": [
+      [
+        0,
+        -16.0
+      ],
+      [
+        280,
+        -16.0
+      ],
+      [
+        420,
+        3.0
+      ],
+      [
+        1140,
+        3.0
+      ],
+      [
+        1660,
+        3.0
+      ],
+      [
+        1760,
+        2.4
+      ],
+      [
+        2150,
+        2.4
+      ],
+      [
+        2260,
+        -16.0
+      ]
+    ],
+    "bank_slope": 0.012,
+    "scan_m": [
+      -10,
+      40
+    ],
+    "smooth_m": 40,
+    "step_m": 1.0
+  },
+  "register": {
+    "_comment": "GPS の軌跡を AC の座標へ写す剛体変換（回転・平行移動）。origin は緯度経度の基準点。走るラインから outlier_m 以上離れた点（発進レーン・ゴールレーン・ピット）は当てはめに使わない",
+    "origin": [
+      36.5335,
+      140.228
+    ],
+    "min_kmh": 8,
+    "outlier_m": 6.0,
+    "_comment_line": "実車のライン = 走るライン ＋ 周回中の横ずれの中央値（bin_m ごと、±smooth_m でならす）。路面の端から edge_margin_m 内側に収める",
+    "bin_m": 5.0,
+    "smooth_m": 25.0,
+    "edge_margin_m": 1.0
+  },
+  "burst": {
+    "_comment": "加速の区間の決め方（hurosiki/tools/analyze_log.py と同じ）。噴射が gap_s 以内に途切れたものは 1 回とし、min_s 秒未満は捨てる。clutch_rpm を超えたら遠心クラッチがつながった（駆動が始まった）とみなす",
+    "gap_s": 1.0,
+    "min_s": 3.0,
+    "clutch_rpm": 2500
+  },
+  "elevation": {
+    "_comment": "再生用のコースの起伏の補正（fix_elevation.py）。MOD の起伏は実コースの約 4 割しかないので、実走の GPS の標高（2〜7 周目を bin_m ごとに中央値。build/real_elevation.json）に合うよう、見た目と物理の kn5 の頂点を上下に動かした写しを使う。fix を false にすると MOD の起伏のまま",
+    "fix": true,
+    "kn5": [
+      "tochigi_racing_ring.kn5",
+      "tochigi_oval.kn5",
+      "tochigi_buildings.kn5",
+      "tochigi_physical.kn5",
+      "tochigi_land.kn5",
+      "tochigi_sponsors.kn5",
+      "tochigi_walls.kn5"
+    ],
+    "bin_m": 5.0,
+    "step_m": 2.5,
+    "smooth_m": 10.0,
+    "sigma_m": 15.0,
+    "g0": 0.06,
+    "_comment_field": "補正は実車のラインの上で決め、ラインからの距離のガウスの重み（σ = sigma_m）で周りへ広げる。g0 が大きいほど、ラインから離れた所で早く 0 に戻る（σ 15 m・g0 0.06 なら、ラインから 25 m で 98%、50 m で半分、60 m で 1 割）"
+  },
+  "replay": {
+    "_comment": "AC での再生。AC には始動の遅れが無いので、アクセルは『クラッチがつながった時刻』から『噴射が終わった時刻』まで全開にする。lead_s は最初の加速の前に止まっている秒数（録画の頭）。brake_decel は、加速していないのにこれより強く減速している所をブレーキとみなす値 [m/s2]（実走の走行抵抗の減速度は 0.04〜0.06 m/s2）",
+    "_comment_detail": "rise_accel は駆動が始まったとみなす加速度の増え方 [m/s2]（0.5 秒の差分で、噴射前 3 秒の惰行の減速度との差）。off_delay_s は噴射終了から駆動が切れるまで（実走で速度が最大になるのは噴射終了の 0.1〜0.2 秒後）。ルートは、周回中はラインから lane_e_m 以内を実車のラインに乗せ、最後の周回のあとラインから route_end_e_m 以上離れた所（ピットへ曲がる所）で終える。edge_margin_m は路面の端からの余裕",
+    "_comment_sky": "空模様と太陽の高さ（AC の race.ini の WEATHER と SUN_ANGLE）。決勝は 12:30〜13:09 の曇り",
+    "weather": "6_mid_clouds",
+    "sun_angle": "-8.00",
+    "lead_s": 3.0,
+    "rise_accel": 0.25,
+    "off_delay_s": 0.1,
+    "brake_decel": 0.25,
+    "brake": 0.25,
+    "tail_s": 5.0,
+    "lane_e_m": 3.0,
+    "route_end_e_m": 35.0,
+    "edge_margin_m": 0.8
+  },
+  "spawn": {
+    "_comment": "発進位置のダミー。count 台分を、実車の発進位置からルートの後ろへ spacing_m おきに並べる",
+    "count": 10,
+    "spacing_m": 6.0
+  },
+  "videos": {
+    "cowl": {
+      "_comment": "カウル上カメラ（ドライブレコーダー VSYSTO F9、5 分ごとのファイル）。sync は Chibi-T_OnBoard_Overlay の ecorun-sync（焼き込み日時の OCR）の結果",
+      "label": "カウル上カメラ",
+      "files": [
+        "REC_261025-122957-000119F.TS",
+        "REC_261025-123458-000120F.TS",
+        "REC_261025-123958-000121F.TS",
+        "REC_261025-124458-000122F.TS",
+        "REC_261025-124958-000123F.TS",
+        "REC_261025-125459-000124F.TS",
+        "REC_261025-125959-000125F.TS",
+        "REC_261025-130459-000126F.TS"
+      ],
+      "sync": "sync_LOG0672_燃料消費量燃費補正済.json",
+      "ac_camera": "cowl"
+    },
+    "mouth": {
+      "_comment": "カウル内・ドライバーの口元のカメラ（DJI Osmo Action 4）。sync は Chibi-T_OnBoard_Overlay の ecorun-sync（IMU による同期。README の「映像の同期」）の結果",
+      "label": "カウル内（ドライバーの口元）",
+      "files": [
+        "DJI_20261025122049_0001_D.MP4"
+      ],
+      "sync": "sync_DJI_LOG0672.json",
+      "ac_camera": "driver",
+      "ac_exposure_max": 0.3,
+      "_comment_exposure": "AC の自動露出の上限（標準 0.5）。暗い車内に露出が合って窓の外が真っ白に飛ぶのを抑える（hiroshima/autodrive/run_ac.py の exposure_max）",
+      "_comment_ac": "AC は口元のカメラを再現せず、運転者の目の視点（ふだんの FOV）で撮る。本来は実車でもドライバーの目線で撮りたいため。make_replay_plan.py が build/replay_plan_driver.json に exposure_max を入れる"
+    }
+  }
+}
