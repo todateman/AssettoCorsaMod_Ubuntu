@@ -17,6 +17,16 @@ import sys
 import build_model
 
 
+def v360_filter(w, h, fov):
+    """AC の画面（w×h、縦の FOV fov°）を、実車のカメラの向き・画角へ写し直す ffmpeg のフィルタ（出力も w×h）。"""
+    ih_fov = 2 * math.degrees(math.atan(w / h * math.tan(math.radians(fov) / 2)))
+    yaw, pitch, roll = build_model.COWL_CAMERA_ANGLES
+    hfov, vfov = build_model.COWL_CAMERA_FOV
+    # v360 の yaw は右が正（ここの yaw は左が正）。pitch・roll は同じ向き
+    return "v360=input=flat:ih_fov=%.3f:iv_fov=%.3f:output=flat:h_fov=%.2f:v_fov=%.2f:yaw=%.2f:pitch=%.2f:roll=%.2f:w=%d:h=%d" % (
+        ih_fov, fov, hfov, vfov, -yaw, pitch, roll, w, h)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("src")
@@ -26,16 +36,13 @@ def main():
     info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
                                       "-of", "json", a.src], capture_output=True, text=True, check=True).stdout)["streams"][0]
     w, h = info["width"], info["height"]
-    ih_fov = 2 * math.degrees(math.atan(w / h * math.tan(math.radians(a.fov) / 2)))
-    yaw, pitch, roll = build_model.COWL_CAMERA_ANGLES
-    hfov, vfov = build_model.COWL_CAMERA_FOV
+    pitch = build_model.COWL_CAMERA_ANGLES[1]
+    vfov = build_model.COWL_CAMERA_FOV[1]
     # 写す範囲が AC の画面からはみ出さないか（はみ出すと黒くなる）。きついのは下の端（下向きの角度 + 縦の画角の半分）
     need = vfov - 2 * pitch
     if a.fov < need:
         print("注意: FOV %.0f° では実車のカメラの写す範囲の下側が入りきりません（縦 %.1f° 以上で撮ってください）" % (a.fov, need))
-    # v360 の yaw は右が正（ここの yaw は左が正）。pitch・roll は同じ向き
-    vf = "v360=input=flat:ih_fov=%.3f:iv_fov=%.3f:output=flat:h_fov=%.2f:v_fov=%.2f:yaw=%.2f:pitch=%.2f:roll=%.2f:w=%d:h=%d" % (
-        ih_fov, a.fov, hfov, vfov, -yaw, pitch, roll, w, h)
+    vf = v360_filter(w, h, a.fov)
     cmd = ["ffmpeg", "-v", "error", "-y", "-i", a.src, "-vf", vf]
     if a.dst.lower().endswith((".mp4", ".mkv", ".mov")):
         cmd += ["-c:a", "copy", "-pix_fmt", "yuv420p"]

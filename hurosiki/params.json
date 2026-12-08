@@ -63,9 +63,9 @@
   },
   "ac_tuning": {
     "_comment": "AC内の走行テスト結果で合わせ込むための倍率（1.0 = 狙いの値そのまま）。AC に書き出す値にだけ掛かり、机上の計算（simulate / make_strategy）には掛からない",
-    "rolling_resistance_scale": 0.75,
-    "cda_scale": 1.0,
-    "torque_scale": 0.96,
+    "rolling_resistance_scale": 1.12,
+    "cda_scale": 0.89,
+    "torque_scale": 1.0,
     "consumption_scale": 1.0
   },
   "identified": {

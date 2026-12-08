@@ -35,6 +35,7 @@ EMC_DIR = os.path.join(AC, "apps/python/emc_logger")
 SAVED_STRATEGY = "emc_strategy__"   # 退避した EMC Logger の設定（後ろに元のファイル名を付ける）
 VIEW_DIR = os.path.join(CFG, "cars/emc_hurosiki")     # 視点の設定。元は無いので、終わったら消す
 COWL_FOV = 62      # カウル上カメラで撮るときの縦の画角 [deg]（下へ 8.0°・縦 40.9° の範囲が入る 57° に、傾きの余裕を足した値）
+PPFILTER = "emc_autodrive"     # 自動露出の上限を変えた ppfilter（plan の exposure_max があるときだけ使う）
 BACKUP = os.path.join(HERE, "cfg_backup")     # 中断しても次回の起動時に戻せるよう、消えない場所に置く
 
 
@@ -105,7 +106,7 @@ def edit(name, changes):
 
 
 def write_race(plan):
-    """1 台だけの練習走行。気温 25℃・無風・路面グリップ 100%（車両の合わせ込みと同じ条件）。"""
+    """1 台だけの練習走行。気温 25℃・無風・路面グリップ 100%（車両の合わせ込みと同じ条件）。空模様は plan["weather"]（既定は晴れ）。"""
     blocks = []
     for b in re.split(r"(?m)^(?=\[)", open(os.path.join(BACKUP, "race.ini"), encoding="utf-8-sig").read()):
         name = (re.match(r"\[(.+?)\]", b) or [None, ""])[1]
@@ -120,7 +121,7 @@ def write_race(plan):
         ("RACE", "CARS"): 1, ("RACE", "SKIN"): skin, ("RACE", "PENALTIES"): 0, ("RACE", "RACE_LAPS"): 0,
         ("CAR_0", "MODEL"): "-", ("CAR_0", "SKIN"): skin, ("CAR_0", "SETUP"): "",
         ("CAR_0", "BALLAST"): 0, ("CAR_0", "RESTRICTOR"): 0,
-        ("TEMPERATURE", "AMBIENT"): 25, ("TEMPERATURE", "ROAD"): 25, ("WEATHER", "NAME"): "3_clear",
+        ("TEMPERATURE", "AMBIENT"): 25, ("TEMPERATURE", "ROAD"): 25, ("WEATHER", "NAME"): plan.get("weather", "3_clear"),
         ("WIND", "SPEED_KMH_MIN"): 0, ("WIND", "SPEED_KMH_MAX"): 0,
         ("LIGHTING", "SUN_ANGLE"): plan.get("sun_angle", "-16.00"), ("LIGHTING", "TIME_MULT"): "0.0",
         ("DYNAMIC_TRACK", "SESSION_START"): 100, ("DYNAMIC_TRACK", "RANDOMNESS"): 0,
@@ -169,14 +170,24 @@ def write_cfg(plan, vr=False, camera="driver"):
     edit("gameplay.ini", {("TIME_DIFFERENCE", "IS_ACTIVE"): 0, ("OVERLAY_LEADERBOARD", "ACTIVE"): 0,
                           ("DAMAGE_DISPLAYER", "IS_ACTIVE"): 0, ("DRIVER_NAME_DISPLAYER", "IS_ACTIVE"): 0,
                           ("STEERING_CENTERED_NOTIFICATION", "ACTIVE"): 0, ("VIRTUAL_MIRROR", "ACTIVE"): 0})
-    os.makedirs(VIEW_DIR, exist_ok=True)
-    open(os.path.join(VIEW_DIR, "view.ini"), "w").write(
-        "[DRIVER_EYES_POSITION]\nDRIVEREYES=%s\n\n[CAMERA]\nON_BOARD_PITCH_ANGLE=%s\n" % (
-            ",".join("%.4f" % v for v in plan["eye"]), plan["eye_pitch"]))
+    # 計画に eye が無ければ、車両データの運転者の目の位置（car.ini の DRIVEREYES）のまま
+    if plan.get("eye") is not None:
+        os.makedirs(VIEW_DIR, exist_ok=True)
+        open(os.path.join(VIEW_DIR, "view.ini"), "w").write(
+            "[DRIVER_EYES_POSITION]\nDRIVEREYES=%s\n\n[CAMERA]\nON_BOARD_PITCH_ANGLE=%s\n" % (
+                ",".join("%.4f" % v for v in plan["eye"]), plan.get("eye_pitch", 0.0)))
     # ダッシュカムの画角も、車内視点と同じこの FOV（縦）になる。ダッシュカムは下へ向けられないので、
     # カウル上カメラでは実車のカメラ（下へ 8.0°、縦 40.9°）の写る範囲がすべて入る広さにする
     edit("camera_onboard.ini", {("MODE", "FOV"): COWL_FOV if camera == "cowl" else plan["fov"]})
     edit("camera_onboard.ini", {("GFORCES", "MIX"): "0,0,0", ("SHAKE", "SCALE"): "0,0,0"})
+    if plan.get("exposure_max"):
+        # 車内視点では、暗い車内に合わせて自動露出が上がり（標準の上限 0.5）、窓の外が真っ白に飛ぶ。
+        # 上限だけを変えた ppfilter を作って使う（video.ini は終わったら元に戻る。ppfilter のファイルは残しても害はない）
+        pp = os.path.join(AC, "system/cfg/ppfilters")
+        text = open(os.path.join(pp, "default.ini"), encoding="utf-8", errors="replace").read()
+        text = re.sub(r"(?ms)(\[AUTO_EXPOSURE\].*?^MAX=)[^;\r\n]*", lambda m: m.group(1) + "%s " % plan["exposure_max"], text)
+        open(os.path.join(pp, PPFILTER + ".ini"), "w", encoding="utf-8").write(text)
+        edit("video.ini", {("POST_PROCESS", "FILTER"): PPFILTER})
 
 
 def launch(vr=False):
@@ -444,7 +455,7 @@ def drive(a, plan, proc):
         dt = time.time() - stamp
         stamp, last_n = time.time(), s["n"]
         steer, gas = d.step(s, min(dt, 0.1))
-        pad.set(steer, gas, 0)
+        pad.set(steer, gas, d.brake)
         t = s["t"] - d.t0
         trace.write("%.4f,%.4f,%.4f,%.2f,%.3f,%.2f,%.4f,%d,%d,%.5f,%d\n" % (
             t, s["t"], stamp, d.prog, d.lateral, s["kmh"], steer, gas, d.burst, s["fuel"] - d.f0, d.starts))
@@ -455,8 +466,8 @@ def drive(a, plan, proc):
         while shots and t >= shots[0]:
             shot(os.path.join(a.out, "shot_%03d.png" % shots.pop(0)), wait=False)
         stuck = stuck + dt if s["kmh"] < 1 and t > 20 else 0.0
-        if d.prog >= plan["race_stations"]:
-            result = True
+        if d.prog >= plan["race_stations"] or (plan.get("end_t") is not None and t >= plan["end_t"]):
+            result = True       # ルートの終わりか、再生の終わりの時刻（実走の再生）
             break
         if stuck > 5 or t > plan["max_time"] or abs(d.lateral) > 6:
             print("中断: 停止 %.1f 秒 / 時間 %.1f 秒 / 横ずれ %.2f m" % (stuck, t, d.lateral))

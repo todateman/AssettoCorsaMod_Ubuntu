@@ -89,6 +89,12 @@ python3 run_ac.py data/plan_baseline.json runs/baseline --report 120            
 - `--vr` を付けると、`ac_launch_vr.sh` と同じ設定で、VR（Meta Quest + WiVRn）で描画します。先に WiVRn を起動して Quest をつないでおきます。画面のウィンドウにはヘッドセットの映像の写しが出るので、`--record` ではそれを録画します。
   音は中継用の出力 `ac_record` に出して録画し、そこからヘッドセット（`wivrn.sink`）へ流します。`wivrn.sink` のモニターは無音で、録画に使えないためです。終了時に既定の出力を元に戻し、`ac_record` を片付けます。
 - `--camera cowl` を付けると、運転者の目ではなく、HUROSIKI のカウル上カメラ（車のダッシュカム）の視点で走らせます。走行画面に入ってから F1 を 4 回送って切り替え（追跡 → 遠い追跡 → ボンネット → バンパー → ダッシュカム）、切り替えた直後の画面を `camera.png` に撮ります。ダッシュカムは下へ向けられないので、FOV を縦 62° に広げて撮ります。実車のカメラの見え方（下へ 8.0°、横 70.9°・縦 40.9°）には、`hurosiki/tools/cowl_view.py` で直します（[hurosiki/README.md](../../hurosiki/README.md#カウル上カメラダッシュカム)）。
+- 計画（`plan.json`）には、ほかのツールが使う次の項目もあります（`real2sim/` の実走の再生）。
+  - `mode: "replay"` と `replay`: 速度の計画ではなく、時刻表どおりにアクセル（`gas` の区間で全開）とブレーキ（`brake` の区間で `brake_value`）を操作します。
+  - `open: true`: ルートを周回させず、1 本の線として最後まで走ります。`end_t` [秒] で走行を終えます。
+  - `weather`: 天気（`content/weather/` の名前。既定は `3_clear`）。
+  - `exposure_max`: 自動露出の上限（AC の標準は 0.5）。車内の視点では、暗い車内に露出が合って窓の外が白く飛ぶので、下げて撮ります。上限だけを変えた ppfilter（`system/cfg/ppfilters/emc_autodrive.ini`）を作って使います。
+  - `eye`・`eye_pitch`: 車内の視点の目の位置と上下の向き（`view.ini` に書きます）。無ければ車両データの運転者の目の位置（`car.ini` の `DRIVEREYES`）のままです。
 - 自動運転では Custom Shaders Patch（CSP）を読み込みません。CSP を有効にした短い走行（約 390 m）との差は、時間 0.05%・燃料 0.07% でした。
 
 ## しくみ
