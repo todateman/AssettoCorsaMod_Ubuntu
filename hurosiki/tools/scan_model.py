@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """実車スキャン（PointCloudScanner の AC 向け書き出し）から、AC 用の滑らかな車体モデルを作る。
 
-入力: スキャン結果の ac_mirror/（body.obj = 上カウル、cockpit.obj = 下側のシャシー・車内、
+入力: スキャン結果の ac/（--sheets で ac_mirror/ も選べる。body.obj = 上カウル、cockpit.obj = 下側のシャシー・車内、
       それぞれのテクスチャ、layout.json）と driver_view_legs/driver_view.json（目の位置）。
 出力: scan_model/ に部品ごとの頂点・法線・UV・三角形（.npz）とテクスチャ（.png）、meta.json。
       build_model.py がこれを読んで kn5 を作る（無ければ従来の仕様書寸法の簡易形状）。
@@ -23,7 +23,7 @@
 必要なもの: numpy, scipy, scikit-image, open3d, xatlas, opencv-python-headless
   （例: python3 -m venv ~/venv-scan && ~/venv-scan/bin/pip install numpy scipy scikit-image open3d xatlas opencv-python-headless）
 使い方:
-  ~/venv-scan/bin/python tools/scan_model.py ~/scans/hurosiki/result_v8
+  ~/venv-scan/bin/python tools/scan_model.py ~/scans/hurosiki/result_v9
 """
 import argparse
 import json
@@ -96,12 +96,12 @@ def keep_large_components(v, f, min_ratio):
     return counts[ids] >= max(min_ratio * len(f), 50)
 
 
-def load_sheet(scan_dir, name, smooth, n_points=600000):
+def load_sheet(scan_dir, sheets, name, smooth, n_points=600000):
     """スキャンの面を読み、破片を捨てて平滑化する。
 
     戻り値: (頂点, 三角形, UV, UV 三角形, テクスチャ BGR), (n,6) の点と法線（当てはめ用）。
     """
-    base = os.path.join(scan_dir, "ac_mirror", name)
+    base = os.path.join(scan_dir, sheets, name)
     v, vt, fv, ft = load_obj(base + ".obj")
     keep = keep_large_components(v, fv, 0.004)
     fv, ft = fv[keep], ft[keep]
@@ -608,12 +608,15 @@ def build_cockpit(chassis_sheet, skin_v, skin_f):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("scan_dir", help="スキャン結果のフォルダ（ac_mirror/ と driver_view_legs/ を含む）")
+    ap.add_argument("scan_dir", help="スキャン結果のフォルダ（ac/ と driver_view_legs/ を含む）")
+    ap.add_argument("--sheets", default="ac",
+                    help="使う AC 向け書き出しのフォルダ。ac = ミラーで補わない版（既定。片側だけの部品や文字を複製しない）、"
+                         "ac_mirror = 片側だけ撮れていない所を左右に映して補った版")
     ap.add_argument("--out", default=OUT_DIR)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     t0 = time.time()
-    with open(os.path.join(a.scan_dir, "ac_mirror", "layout.json")) as fh:
+    with open(os.path.join(a.scan_dir, a.sheets, "layout.json")) as fh:
         layout = json.load(fh)
     with open(os.path.join(a.scan_dir, "driver_view_legs", "driver_view.json")) as fh:
         view = json.load(fh)
@@ -623,8 +626,8 @@ def main():
     radius = layout["tire_diameter"] / 2
 
     log("スキャンの読み込み")
-    cowl_sheet, cowl_pts = load_sheet(a.scan_dir, "body", 30)
-    chassis_sheet, chassis_pts = load_sheet(a.scan_dir, "cockpit", 20)
+    cowl_sheet, cowl_pts = load_sheet(a.scan_dir, a.sheets, "body", 30)
+    chassis_sheet, chassis_pts = load_sheet(a.scan_dir, a.sheets, "cockpit", 20)
     sheets = [cowl_sheet, chassis_sheet]
 
     log("外板の当てはめ")
@@ -692,6 +695,7 @@ def main():
 
     meta = {
         "source": os.path.abspath(a.scan_dir),
+        "sheets": a.sheets,
         "frame": "車両座標: 原点 = 地面・左右中心・ホイールベース中点、+X 前、+Y 左、+Z 上 (m)",
         "eye": view["eye"],
         "tire_diameter": layout["tire_diameter"],

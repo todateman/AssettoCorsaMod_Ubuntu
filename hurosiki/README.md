@@ -17,12 +17,13 @@
 | `tools/make_strategy.py` | AC のコース標高から走行支援の設定（頂上の止め時の速度表）を作り、机上で 8 周走らせて確認 |
 | `tools/hide_driver.py` | ドライバーモデルを見えなくする（姿勢ファイルとアニメーションの書き換え） |
 | `tools/build_model.py` | 車体・スポーク車輪の 3D モデル（kn5）を組み立てる。`scan_model/` があればそれを、無ければ仕様書の寸法から作る簡易形状を使う |
-| `tools/scan_model.py` | 実車スキャン（`ac_mirror/`・`driver_view_legs/`）から外板・窓・車内を作り `scan_model/` に書き出す（下記） |
+| `tools/scan_model.py` | 実車スキャン（`ac/`・`driver_view_legs/`）から外板・窓・車内を作り `scan_model/` に書き出す（下記） |
 | `tools/scan_skin.py` | 外板の当てはめ（断面スプラインのロフトを、スキャンの点群へ変形 ICP で合わせる） |
 | `tools/render_kn5.py` | kn5 を Blender で描いて確認する（外観・車内視点・選択画面のプレビュー） |
 | `tools/fit_cowl_camera.py` | 実車の車載動画から、カウル上カメラの位置・向き・レンズを求める（下記「カウル上カメラ」） |
 | `tools/cowl_view.py` | AC のダッシュカム（カウル上カメラ）の画像・動画を、実車のカメラの向きと画角に直す |
 | `tools/paint_from_video.py` | 実車の車載動画から外板の黄色い帯と青い所を拾い、塗装のマスク `scan_model/paint_video.png` を作る（下記「外板の色」） |
+| `tools/remap_paint_mask.py` | 外板を作り直したときに、塗装のマスクを新しい外板の UV へ写し替える（動画が無くてよい。下記「外板の色」） |
 | `scan_model/` | スキャンから作ったモデル（部品ごとの頂点データ `*.npz`、テクスチャ `*.png`、寸法と窓の情報 `meta.json`、プレビュー） |
 | `tools/kn5_writer.py` / `kn5_reader.py` | kn5 ファイルの書き出し / 構造確認 |
 | `tools/compare_ac_log.py` | AC 内で記録した走行ログを実走同定値と比較し、合わせ込み倍率を提案 |
@@ -204,27 +205,37 @@ AC の物理（特にタイヤの転がり抵抗とオートクラッチ）が�
 
 ## スキャンからの車体モデル
 
-`scan_model/` は、実車を撮影して作った 3D データ（`result_v8/ac_mirror/` のカウル `body.obj`・シャシー `cockpit.obj` と、
-`driver_view_legs/` の目の位置）から `tools/scan_model.py` が作ります。スキャンそのままでは表面が凸凹で穴も多いため、次のように作り直しています。
+`scan_model/` は、実車を撮影して作った 3D データ（`result_v9/ac/` のカウル `body.obj`・シャシー `cockpit.obj` と、
+`driver_view_legs/` の目の位置）から `tools/scan_model.py` が作ります。`result_v9` は、2026-12-05 のスキャンに 12-12 の再撮影で
+カウルの取り付け位置・欠け・目の位置を補ったものです（PointCloudScanner の `docs/vehicle_scan_hurosiki.md` 9 章）。
+左右を映して欠けを補った `ac_mirror/` ではなく、補わない `ac/` を使います（片側だけにある部品やゼッケンの文字が、裏返しで反対側に複製されないように）。
+スキャンそのままでは表面が凸凹で穴も多いため、次のように作り直しています。
 
 - **外板**: 前後 150 か所の断面ごとに、左右対称の 3 次 B スプライン（下面中央 → 側面 → 上面中央）を当てはめ、前後方向にもなめらかにつないだ 1 枚の面にする。
   スキャンの点群には、曲げの強さを罰則にした変形 ICP で、粗い形（制御点 12）から細かい形（40）へ順に合わせる。裏打ちの層や車内の物に引っ張られないよう、外側の点だけを重く見る。スキャンとのずれは中央値で約 3 mm
 - **色**: 外板の各画素からスキャンの外側の層へ光線を当てて色を写し、写らなかった所は周りの色で埋める（4096×2048）。ビルドのときに、青を実車の濃い青に置き換え、黄色い帯を塗る（下記「外板の色」）
 - **窓**: スキャンで面が抜けている所（左右とも抜けている所）を窓とみなし、凸多角形に整えて外板から切り抜く。前の風防は形（車体前部の上向きの面）から決める。窓は半透明のガラス
 - **カウルの内側**: 外板を 3 mm 内側へずらした裏面（光を返しにくい、つや消しの黒いカーボン）と、窓・車輪の開口の縁
-- **ドライバーの脚**: ドライバー搭乗時のスキャン（`merged/chassis2.ply`）の寸法に合わせた太もも・すね・靴（`tools/build_model.py` の `LEG_PATH`）。色は濃い紺色のジーンズ（日が当たっても光らないよう照り返しなし）。
-  ドライバー自体は隠しているが、車内視点では膝が正面の開口の前端を一部遮るので脚だけ置く。膝の頂部の高さは、車内写真の膝の写り方に合わせて 0.30 m（スキャンでは 0.335 m）
+- **ドライバーの脚**: ドライバー搭乗時のスキャン（`result_v9/merged/chassis2.ply`、12-12 にヘルメットを着けて乗った状態）に合わせた太もも・すね・靴（`tools/build_model.py` の `LEG_PATH`）。色は濃い紺色のジーンズ（日が当たっても光らないよう照り返しなし）。
+  ドライバー自体は隠しているが、車内視点では膝が正面の開口の前端を一部遮るので脚だけ置く。前後の位置（膝 x 0.88 m、足首 x 1.20 m）はスキャンのまま。
+  このスキャンはカウルを外して撮ったので脚が高く（膝の上端 0.34 m は外板の内側に届く）、高さは外板の内側から 2 cm 以上下げ、膝の頂部を 0.31 m にした
 - **車内**: シャシーの点群を距離場にしてから面を作り直し（穴埋め・平滑化・間引き）、外板の内側にある物だけを残す。車内の物は `COCKPIT_HR` に置くので、近くから見たときだけ描かれる
 - **風防**: ポッドの間の斜面の台形（前の縁 x=0.89 m・半幅 0.15 m、後ろの縁 x=0.61 m・半幅 0.12 m）。前後の位置はスキャンの中心線の穴、幅は外観写真と車内写真から決めた（`tools/scan_model.py` の `WINDSHIELD`）
-- **視点**: `DRIVEREYES=0, 0.373, 0.131`（地面から 0.373 m、ホイールベース中点の 0.131 m 前。`tools/build_model.py` の `DRIVER_EYE`）。
-  前後は AC 上で合わせた位置。高さは、運転姿勢で顔の前に構えて撮った車内写真から求めた。写真に写った前輪のリムの弧・カウル前端の中央・水平線（遠くの車の接地位置）から、
-  カメラの位置（前後 0.28 m、高さ 0.383 m）・向き（上へ 3.8°）・画角（横 86°）を最小二乗で求め（残差 約 3 px）、その視線上で前後 0.131 m の点を目の位置とした
+- **視点**: `DRIVEREYES=0, 0.385, 0.137`（地面から 0.385 m、ホイールベース中点の 0.137 m 前。`tools/build_model.py` の `DRIVER_EYE`）。
+  12-12 にヘルメットを着けて乗った状態のスキャンの顔から決めた（顔の肌色の上端から 1.5 cm 下、顔の前面から 1.5 cm 内側。誤差 ±2 cm 程度）。
+  以前の `0, 0.373, 0.131` は、車内写真から求めた値だった。
+  同じ日に運転姿勢で撮った車内写真（Pixel 7a の超広角）と、同じ画角で描いた車内（`tools/render_kn5.py` の `eye_photo`・`eye_photo_l`・`eye_photo_r`）を並べ、
+  左右の前輪の覆いの間から前が見えること、側面の低い窓の列、頭の上の左右の窓が上の隅に入ることが合っているのを確かめた（写真のカメラは目と同じ位置ではないので目安）
 
 作り直すとき（スキャンを撮り直したとき）は次のとおりです。外板の当てはめに `numpy`・`scipy`・`opencv-python-headless`・`open3d`・`xatlas`・`scikit-image` が要るので、仮想環境で実行してください。
 
 ```bash
 python3 -m venv ~/venv-scan && ~/venv-scan/bin/pip install numpy scipy scikit-image open3d xatlas opencv-python-headless
-~/venv-scan/bin/python tools/scan_model.py ~/scans/hurosiki/result_v8      # 約 2〜3 分
+git show HEAD:hurosiki/scan_model/skin.npz > /tmp/old_skin.npz                       # 塗装のマスクを写し替えるため、古い外板を取っておく
+git show HEAD:hurosiki/scan_model/paint_video.png > /tmp/old_paint_video.png
+~/venv-scan/bin/python tools/scan_model.py ~/scans/hurosiki/result_v9      # 約 2〜3 分（--sheets ac_mirror で左右を映して補った版）
+~/venv-scan/bin/python tools/remap_paint_mask.py /tmp/old_skin.npz /tmp/old_paint_video.png \
+    --from-transforms ~/scans/hurosiki/<前の版>/merged/transforms.json ~/scans/hurosiki/result_v9/merged/transforms.json
 python3 tools/build_car.py
 blender -b -P tools/render_kn5.py -- build/emc_hurosiki/emc_hurosiki.kn5 /tmp/hurosiki_render   # 確認（任意）
 cp /tmp/hurosiki_render/preview.jpg scan_model/preview.jpg && ./install.sh --build              # プレビューを差し替えるとき
@@ -243,7 +254,7 @@ cp /tmp/hurosiki_render/preview.jpg scan_model/preview.jpg && ./install.sh --bui
 
 | 項目 | 実車のカメラ | AC のダッシュカム |
 | --- | --- | --- |
-| 位置 | ホイールベース中点の 0.208 m 後ろ、左へ 0.004 m、高さ 0.553 m（カウルの表面から約 3 cm 上） | 同じ |
+| 位置 | ホイールベース中点の 0.228 m 後ろ、左へ 0.004 m、高さ 0.570 m（カウルの表面から約 2.6 cm 上） | 同じ |
 | 向き | 下へ 8.0°（右へ 0.7°、カメラの上が右へ 1.2° 傾く） | 車体と平行（ダッシュカムは位置しか決められない） |
 | 画角 | 横 70.9°・縦 40.9°（樽型の歪みは軽い） | 車内視点の FOV と同じ（`cfg/camera_onboard.ini` の `[MODE] FOV`、縦の画角） |
 
@@ -252,6 +263,9 @@ cp /tmp/hurosiki_render/preview.jpg scan_model/preview.jpg && ./install.sh --bui
 **求め方**（`tools/fit_cowl_camera.py`）: もてぎの決勝（2026-10-25）の動画 `REC_261025-123458-000120F.TS` から 150 枚を取り出し、カメラと一緒に動く車体（画素の変動が小さい所と、青・黄色の所）から、前輪のポッドとその間の縁の輪郭を取ります。スキャンの外板と窓を写した輪郭がこれに合い、壁の縁やフェンスの支柱がまっすぐになり、ホームストレートの壁と路面の線の消失点が水平になるように、カメラの位置・向き・レンズ（魚眼のモデル）を最小二乗で求めました。
 輪郭だけでは「焦点距離を大きくしてカメラを後ろへ下げる」動きで残差がほとんど変わらないので、消失点で下向きの角度を決めています。輪郭のずれは中央値で約 5 px（1920×1080）、前後の位置の不確かさは ±2 cm ほどです。
 AC で撮ったダッシュカムの画面にモデルを同じ位置から写して重ね、位置の基準（`DRIVEREYES` と同じモデルの座標）・向き（車体と平行）・画角（車内視点の FOV）がこのとおりであることを確かめました。
+
+求めたときの位置（0.208 m 後ろ、高さ 0.553 m）は 12-05 のスキャン（`result_v8`）の外板に合わせたものです。12-12 の再スキャン（`result_v9`）でカウルの位置が変わった（カウルの中心で前後 −19 mm・高さ +20 mm、車首が 0.8° 上がった）ので、
+カメラもカウルと一緒に動かしました（前後と高さ。左右はカウルの中心線からの距離のまま）。向きは路面の消失点で決めたので変えていません。動画を使って求め直すときは、下のコマンドを新しい外板で実行します。
 
 ```bash
 python3 -s tools/fit_cowl_camera.py ~/Videos/REC_261025-123458-000120F.TS --out /tmp/cowl_camera.json   # 5〜10 分
@@ -280,6 +294,10 @@ AC の方が明るいのは空の違い（AC は晴れ、映像は曇り）で�
 3. `scan_model/paint_video.png` の所を、黄色（`PAINT_YELLOW`）と青で塗る
 
 `paint_video.png` は `tools/paint_from_video.py` が作ります。テクスチャの画素ごとに外板の 3D の位置を求め、較正したカウル上カメラで動画（フル解像度の 15 枚の画素中央値）へ写します。カメラから見えていて黄色・青に写る所を拾い、カメラから見えない所へ続く中心の帯とポッドの肩の線は、形（`CENTER_STRIPE`、`POD_LINE`）で足しています。
+
+スキャンを撮り直して外板を作り直したときは、動画が無くても `tools/remap_paint_mask.py` で古いマスクを新しい外板へ写し替えられます。外板の UV は「u = 前後位置、v = 断面の周の割合」なので、
+新しい外板の画素の位置をカウルの位置の変わり分（統合結果の `merged/transforms.json` の `parts.cowl.transform` から求める）だけ戻して古い u を求め、v はそのまま使います。
+今のマスクは、12-05 のスキャンの外板で動画から作ったものを、この方法で `result_v9` の外板へ写したものです（3D でいちばん近い点を探す写し方は、外板の形の違いでポッドの肩の線が波打ったので使っていません）。
 
 ```bash
 python3 -s tools/paint_from_video.py ~/Videos/REC_261025-123458-000120F.TS --work /tmp/cowl_paint
