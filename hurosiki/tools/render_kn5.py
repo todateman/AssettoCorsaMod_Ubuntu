@@ -1,9 +1,11 @@
 """kn5 を Blender で描画して確認する（車体の組み上がり・車内視点・プレビュー画像）。
 
 使い方: blender -b -P tools/render_kn5.py -- <kn5> <出力フォルダ> [視点名,...]
-  視点名: side, persp_fl, persp_rr, persp_front, wheel_close, eye_fwd, eye_left, preview
+  視点名: side, persp_fl, persp_rr, persp_front, wheel_close, eye_fwd, eye_left, eye_photo, eye_photo_l, eye_photo_r, preview
   preview は選択画面用（1022x575）。scan_model/preview.jpg に置くと build_model.py がスキンのプレビューに使う。
   eye_* は kn5 と同じ車両フォルダの data/car.ini の DRIVEREYES から見る（無ければ scan_model/meta.json の eye）。
+  eye_photo* は車内写真（Pixel 7a の超広角、35 mm 換算 14 mm、4:3）と同じ画角で、正面・左前・右前を見る。
+  写真と並べて、窓・前輪の覆い・膝の見え方を比べる（写真のカメラは目と同じ位置ではないので目安）。
 """
 import json
 import os
@@ -128,6 +130,7 @@ scene.display.shading.color_type = "TEXTURE"
 scene.display.shading.show_specular_highlight = True
 scene.display.shading.show_backface_culling = True
 scene.world = bpy.data.worlds.new("world")
+world_colour = tuple(scene.world.color)
 cam = bpy.data.cameras.new("camera")
 cam_obj = bpy.data.objects.new("camera", cam)
 scene.collection.objects.link(cam_obj)
@@ -142,6 +145,9 @@ VIEWS = {
     "wheel_close": ((1.3, -1.0, 0.35), (0.8, -0.25, 0.25), None),
     "eye_fwd": (tuple(eye), (1.5, 0, 0.25), "eye"),
     "eye_left": (tuple(eye), (0.3, 1.0, 0.3), "eye"),
+    "eye_photo": (tuple(eye), (1.5, 0, 0.88), "photo"),
+    "eye_photo_l": (tuple(eye), (0.8, 0.75, 0.75), "photo"),
+    "eye_photo_r": (tuple(eye), (0.8, -0.75, 0.75), "photo"),
     "preview": ((2.9, -2.2, 1.0), (0.05, 0, 0.22), "preview"),
 }
 os.makedirs(outdir, exist_ok=True)
@@ -150,9 +156,16 @@ for name, (cpos, target, kind) in VIEWS.items():
         continue
     cam_obj.location = cpos
     cam_obj.rotation_euler = (mathutils.Vector(target) - mathutils.Vector(cpos)).to_track_quat("-Z", "Y").to_euler()
-    scene.render.resolution_x, scene.render.resolution_y = (1022, 575) if kind == "preview" else (1600, 900)
+    scene.render.resolution_x, scene.render.resolution_y = {"preview": (1022, 575), "photo": (1200, 900)}.get(
+        kind, (1600, 900))
+    cam.sensor_fit, cam.sensor_width = "AUTO", 36
+    # 写真と比べる視点は、窓の外（背景）を室内の壁のように明るくする
+    scene.world.color = (0.8, 0.8, 0.8) if kind == "photo" else world_colour
     if kind == "eye":
         cam.type, cam.lens, cam.clip_start = "PERSP", 12, 0.01
+    elif kind == "photo":
+        # 35 mm 換算は対角 43.3 mm が基準。4:3 の横は 34.6 mm（横の画角 102°）
+        cam.type, cam.lens, cam.clip_start, cam.sensor_width = "PERSP", 14, 0.01, 34.6
     elif isinstance(kind, float):
         cam.type, cam.ortho_scale = "ORTHO", kind
     else:
