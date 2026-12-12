@@ -88,7 +88,7 @@ python3 run_ac.py data/plan_baseline.json runs/baseline --report 120            
 - 他の重い処理と同時に走らせないでください（AC が「CPU OCCUPANCY」の警告を出し、操縦が遅れます）。
 - `--vr` を付けると、`ac_launch_vr.sh` と同じ設定で、VR（Meta Quest + WiVRn）で描画します。先に WiVRn を起動して Quest をつないでおきます。画面のウィンドウにはヘッドセットの映像の写しが出るので、`--record` ではそれを録画します。
   音は中継用の出力 `ac_record` に出して録画し、そこからヘッドセット（`wivrn.sink`）へ流します。`wivrn.sink` のモニターは無音で、録画に使えないためです。終了時に既定の出力を元に戻し、`ac_record` を片付けます。
-- `--camera cowl` を付けると、運転者の目ではなく、HUROSIKI のカウル上カメラ（車のダッシュカム）の視点で走らせます。走行画面に入ってから F1 を 4 回送って切り替え（追跡 → 遠い追跡 → ボンネット → バンパー → ダッシュカム）、切り替えた直後の画面を `camera.png` に撮ります。ダッシュカムは下へ向けられないので、FOV を縦 62° に広げて撮ります。実車のカメラの見え方（下へ 8.0°、横 70.9°・縦 40.9°）には、`hurosiki/tools/cowl_view.py` で直します（[hurosiki/README.md](../../hurosiki/README.md#カウル上カメラダッシュカム)）。
+- `--camera cowl` を付けると、運転者の目ではなく、HUROSIKI のカウル上カメラ（車のダッシュカム）の視点で走らせます。走行画面に入ってから F1 を 4 回送って切り替え（追跡 → 遠い追跡 → ボンネット → バンパー → ダッシュカム）、切り替えた直後の画面を `camera.png` に撮ります。ダッシュカムは下へ向けられないので、FOV を縦 62° に広げて撮ります。実車のカメラの見え方（下へ 7.8°、横 70.9°・縦 40.9°）には、`hurosiki/tools/cowl_view.py` で直します（[hurosiki/README.md](../../hurosiki/README.md#カウル上カメラダッシュカム)）。
 - 計画（`plan.json`）には、ほかのツールが使う次の項目もあります（`real2sim/` の実走の再生）。
   - `mode: "replay"` と `replay`: 速度の計画ではなく、時刻表どおりにアクセル（`gas` の区間で全開）とブレーキ（`brake` の区間で `brake_value`）を操作します。
   - `open: true`: ルートを周回させず、1 本の線として最後まで走ります。`end_t` [秒] で走行を終えます。

@@ -34,7 +34,7 @@ KEEP = ("race.ini", "video.ini", "controls.ini", "python.ini", "assists.ini", "g
 EMC_DIR = os.path.join(AC, "apps/python/emc_logger")
 SAVED_STRATEGY = "emc_strategy__"   # 退避した EMC Logger の設定（後ろに元のファイル名を付ける）
 VIEW_DIR = os.path.join(CFG, "cars/emc_hurosiki")     # 視点の設定。元は無いので、終わったら消す
-COWL_FOV = 62      # カウル上カメラで撮るときの縦の画角 [deg]（下へ 8.0°・縦 40.9° の範囲が入る 57° に、傾きの余裕を足した値）
+COWL_FOV = 62      # カウル上カメラで撮るときの縦の画角 [deg]（下へ 7.8°・縦 40.9° の範囲が入る 57° に、傾きの余裕を足した値）
 PPFILTER = "emc_autodrive"     # 自動露出の上限を変えた ppfilter（plan の exposure_max があるときだけ使う）
 BACKUP = os.path.join(HERE, "cfg_backup")     # 中断しても次回の起動時に戻せるよう、消えない場所に置く
 
@@ -177,7 +177,7 @@ def write_cfg(plan, vr=False, camera="driver"):
             "[DRIVER_EYES_POSITION]\nDRIVEREYES=%s\n\n[CAMERA]\nON_BOARD_PITCH_ANGLE=%s\n" % (
                 ",".join("%.4f" % v for v in plan["eye"]), plan.get("eye_pitch", 0.0)))
     # ダッシュカムの画角も、車内視点と同じこの FOV（縦）になる。ダッシュカムは下へ向けられないので、
-    # カウル上カメラでは実車のカメラ（下へ 8.0°、縦 40.9°）の写る範囲がすべて入る広さにする
+    # カウル上カメラでは実車のカメラ（下へ 7.8°、縦 40.9°）の写る範囲がすべて入る広さにする
     edit("camera_onboard.ini", {("MODE", "FOV"): COWL_FOV if camera == "cowl" else plan["fov"]})
     edit("camera_onboard.ini", {("GFORCES", "MIX"): "0,0,0", ("SHAKE", "SCALE"): "0,0,0"})
     if plan.get("exposure_max"):
